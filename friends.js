@@ -302,6 +302,17 @@
 
     const me = myEmail();
     const friends = activeFriends();
+
+    const sheetLink = configured() ? "https://docs.google.com/spreadsheets/d/" + sheetId() : "";
+    const accountCard = `<div class="card">
+      <h3 class="h">Your account &amp; sheet</h3>
+      <div class="cloud-account"><div class="avatar">${esc((name() || "?").charAt(0).toUpperCase())}</div><div><b>${esc(name() || "Signed in")}</b><div class="hint">${esc(email())}</div></div></div>
+      ${configured()
+        ? `<p class="hint">Shared sheet: <code>${esc(sheetId())}</code></p>
+           <div class="btn-row">${sheetLink ? `<a class="btn-ghost small" href="${esc(sheetLink)}" target="_blank" rel="noopener">Open sheet</a>` : ""}
+           <button class="btn-ghost small" data-friends-act="refresh">Refresh</button></div>`
+        : `<p class="hint">No sheet set yet. Set one in Backup → Google Sheet sync.</p>`}
+    </div>`;
     const incoming = pendingIncoming();
     const outgoing = pendingOutgoing();
     const shared = _groups;
