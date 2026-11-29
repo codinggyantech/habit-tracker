@@ -43,7 +43,7 @@ def sample_file(path: Path):
     for ago in (10, 9, 7, 3, 2, 1, 0): put("g_read", ago, 1)          # streak of 4 ending today
     for ago in (5, 4, 3, 2): put("g_done", ago, 3)                    # 12 >= 10 -> done
     for ago in (55, 50, 45): put("g_ended", ago, 20)                  # 60 of 100, ended
-    path.write_text(json.dumps({"app": "habit-tracker", "schemaVersion": 2, "categories": [], "goals": goals, "logs": logs}))
+    path.write_text(json.dumps({"app": "habit-tracker", "schemaVersion": 2, "categories": [], "goals": goals, "logs": logs}), encoding="utf-8")
 
 
 class CoreTests(unittest.TestCase):
@@ -73,7 +73,7 @@ class CoreTests(unittest.TestCase):
         self.assertEqual(self.store.list_goals(), [])
         self.store.create_goal(name="Walk", kind="daily", days=30)
         self.assertTrue(self.path.exists())
-        raw = json.loads(self.path.read_text())
+        raw = json.loads(self.path.read_text(encoding="utf-8"))
         self.assertEqual(raw["schemaVersion"], 3); self.assertEqual(raw["goals"][0]["category"], "other")
         self.assertIn("summary", raw["goals"][0])
 
@@ -84,14 +84,14 @@ class CoreTests(unittest.TestCase):
     def test_boards_and_tasks_survive_a_server_write(self):
         """The web app's boards/tasks must be written back untouched when the AI changes a habit."""
         sample_file(self.path)
-        raw = json.loads(self.path.read_text())
+        raw = json.loads(self.path.read_text(encoding="utf-8"))
         raw["boards"] = [{"id": "inbox", "name": "Inbox", "icon": "📥", "color": "#64748b", "category": ""},
                          {"id": "b1", "name": "Health", "icon": "💪", "color": "#16a34a", "category": "health"}]
         raw["tasks"] = [{"id": "t1", "boardId": "b1", "title": "Baseline test", "status": "done", "priority": "high",
                          "due": "2026-11-01", "minutes": 45, "focus": "", "createdAt": 1, "doneAt": "2026-11-01", "notes": ""}]
-        self.path.write_text(json.dumps(raw))
+        self.path.write_text(json.dumps(raw), encoding="utf-8")
         self.store.log_progress("Workouts")                      # makes the server rewrite the file
-        after = json.loads(self.path.read_text())
+        after = json.loads(self.path.read_text(encoding="utf-8"))
         self.assertEqual(after["schemaVersion"], 3)
         self.assertEqual(after["boards"], raw["boards"])
         self.assertEqual(after["tasks"], raw["tasks"])
@@ -99,14 +99,14 @@ class CoreTests(unittest.TestCase):
     def test_phase1_file_loads(self):
         v1 = {"goals": [{"id": "a", "name": "Old", "type": "daily", "days": 30, "start": d(3), "cat": "health", "vis": "public", "icon": "x"}],
               "logs": [{"goalId": "a", "date": d(1), "amount": 1}]}
-        self.path.write_text(json.dumps(v1))
+        self.path.write_text(json.dumps(v1), encoding="utf-8")
         g = self.store.list_goals()[0]
         self.assertEqual((g["category"], g["visibility"], g["priority"]), ("health", "public", "medium"))
 
     def test_bad_and_newer_files(self):
-        self.path.write_text("not json")
+        self.path.write_text("not json", encoding="utf-8")
         with self.assertRaises(core.HabitError): self.store.load()
-        self.path.write_text(json.dumps({"schemaVersion": 99, "goals": [], "logs": []}))
+        self.path.write_text(json.dumps({"schemaVersion": 99, "goals": [], "logs": []}), encoding="utf-8")
         with self.assertRaises(core.HabitError): self.store.load()
 
     def test_save_keeps_backup(self):
@@ -153,8 +153,11 @@ class CoreTests(unittest.TestCase):
 
     def test_summaries(self):
         sample_file(self.path)
+        self.store.create_goal(name="Plan tomorrow", kind="daily", days=10, priority="high")
         t = self.store.today_summary()
         self.assertIn("Read 20 pages", [x["name"] for x in t["doneToday"]])
+        self.assertIn("Plan tomorrow", [x["name"] for x in t["stillToDoToday"]])
+        self.assertNotIn("Finish course", [x["name"] for x in t["stillToDoToday"]])   # completed goals are not active
         self.assertEqual(t["stillToDoToday"][0]["priority"], "high")           # high priority first
         self.assertIn("Workouts", t["behindPace"])
         w = self.store.weekly_review(7)
@@ -165,7 +168,7 @@ class CoreTests(unittest.TestCase):
     def test_matches_web_app_numbers(self):
         sample_file(self.path)
         out = subprocess.run(["node", str(HERE / "run_app_export.js"), str(APP_JS), str(self.path)],
-                             capture_output=True, text=True, check=True).stdout
+                             capture_output=True, text=True, encoding="utf-8", check=True).stdout
         js = json.loads(out)
         self.assertEqual(js["warnings"], [])
         js_goals = {g["id"]: g for g in js["export"]["goals"]}
@@ -192,7 +195,7 @@ class CoreTests(unittest.TestCase):
         sample_file(self.path)
         self.store.log_progress("Workouts")                    # makes the server write the file
         out = subprocess.run(["node", str(HERE / "run_app_export.js"), str(APP_JS), str(self.path)],
-                             capture_output=True, text=True, check=True).stdout
+                             capture_output=True, text=True, encoding="utf-8", check=True).stdout
         js = json.loads(out)
         self.assertEqual(js["warnings"], [])
         self.assertEqual(len(js["export"]["goals"]), 7)

@@ -1,5 +1,10 @@
+# .gitignore additions for Habit Tracker secrets
 .DS_Store
 __pycache__/
 *.pyc
 mcp-server/.venv/
 mcp-server/data/
+config.local.js
+.env
+.env.local
+

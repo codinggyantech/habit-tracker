@@ -1,4 +1,5 @@
-/* Habit Tracker - Phase 1 (solo, static, data stored in this browser, JSON export/import) */
+/* Habit Tracker — local-first app. Data lives in this browser (localStorage) and
+   can optionally sync to Supabase when signed in. JSON export/import always works. */
 "use strict";
 
 // ---------------------------------------------------------------- constants
@@ -26,10 +27,13 @@ const TYPES = {
   total: "📏 Custom: amount",
 };
 const SCHEMA_VERSION = 3;   // version of the export/import file format (see docs/data-format.md)
+const AUTO_ARCHIVE_DAYS = 30;   // completed goals move to Archive after this many days
 
 // ---------------------------------------------------------------- state
 let tab = "today";
 let openDetailId = null;
+let goalFilter = "active";      // Goals tab: active | completed | archived | all
+let goalSearch = "";            // Goals tab: case-insensitive search across name/category/icon
 
 // Fills in anything missing (older Phase 1 data has no priorities, categories or settings).
 function normalize(s) {
@@ -37,12 +41,15 @@ function normalize(s) {
     goals: Array.isArray(s.goals) ? s.goals : [],
     logs: Array.isArray(s.logs) ? s.logs : [],
     categories: Array.isArray(s.categories) && s.categories.length ? s.categories : DEFAULT_CATEGORIES.map((c) => ({ ...c })),
-    settings: { sort: "priority", group: "category", ...(s.settings || {}) },
+    settings: { sort: "priority", group: "category", theme: "auto", ...(s.settings || {}) },
   };
   if (!out.categories.some((c) => c.id === "other")) out.categories.push({ ...DEFAULT_CATEGORIES[DEFAULT_CATEGORIES.length - 1] });
   for (const g of out.goals) {
     if (!PRIORITIES[g.priority]) g.priority = "medium";
     if (!out.categories.some((c) => c.id === g.cat)) g.cat = "other";
+    // Lifecycle fields (added after Phase 1): old goals are simply active.
+    if (typeof g.archivedAt !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(g.archivedAt)) g.archivedAt = "";
+    g.keepCompleted = !!g.keepCompleted;
   }
   const catMap = Object.fromEntries(out.categories.map((c) => [c.id, c]));
   const bt = window.Boards ? window.Boards.normalize(s.boards, s.tasks, catMap) : { boards: [], tasks: [] };
@@ -50,6 +57,14 @@ function normalize(s) {
   return out;
 }
 function rebuildCats() { CATEGORIES = {}; state.categories.forEach((c) => { CATEGORIES[c.id] = c; }); }
+function applyTheme() {
+  const html = (typeof document !== "undefined") ? document.documentElement : null;
+  if (!html) return;
+  const t = (state.settings && state.settings.theme) || "auto";
+  html.classList.remove("light", "dark");
+  if (t === "light") html.classList.add("light");
+  else if (t === "dark") html.classList.add("dark");
+}
 function loadState() {
   const text = localStorage.getItem(STORE_KEY);
   try {
@@ -59,7 +74,12 @@ function loadState() {
   if (text) { try { localStorage.setItem(STORE_KEY + ".unreadable", text); } catch (e) { /* storage full */ } }   // keep a copy; never lose data silently
   return normalize({});
 }
-function save() { localStorage.setItem(STORE_KEY, JSON.stringify(state)); }
+function save(opts = {}) {
+  state.settings.savedAt = Date.now();
+  localStorage.setItem(STORE_KEY, JSON.stringify(state));
+  if (!opts.localOnly && window.Cloud) window.Cloud.changed();
+  if (!opts.localOnly && window.SheetsSync) SheetsSync.changed();
+}
 const uid = () => Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-4);
 
 // ---------------------------------------------------------------- dates (all local, "YYYY-MM-DD")
@@ -80,6 +100,17 @@ let state = loadState();
 rebuildCats();
 
 // ---------------------------------------------------------------- goal maths
+// The date a goal first reached its target, worked out from its logs.
+function completionDateOf(g, byDate, target) {
+  if (!(target > 0)) return "";
+  let cum = 0;
+  for (const d of Object.keys(byDate).sort()) {
+    cum += g.type === "daily" ? (byDate[d] > 0 ? 1 : 0) : byDate[d];
+    if (cum >= target) return d;
+  }
+  return "";
+}
+
 function goalStats(g) {
   const byDate = {};
   let sum = 0;
@@ -90,6 +121,8 @@ function goalStats(g) {
   }
   const target = g.type === "daily" ? g.days : g.target;
   const done = g.type === "daily" ? Object.values(byDate).filter((v) => v > 0).length : sum;
+  const completed = done >= target;
+  const completedAt = completed ? completionDateOf(g, byDate, target) : "";
   const t = todayStr();
   const end = addDays(g.start, g.days - 1);
   const started = t >= g.start;
@@ -105,14 +138,14 @@ function goalStats(g) {
   const maxDay = Math.max(1, ...Object.values(byDate));
 
   let status;
-  if (done >= target) status = { cls: "done", text: "Completed 🎉" };
+  if (completed) status = { cls: "done", text: "Completed 🎉" };
   else if (!started) status = { cls: "idle", text: `Starts in ${diffDays(t, g.start)}d` };
   else if (ended) status = { cls: "behind", text: `Ended · ${fmt(remaining)} short` };
   else if (delta >= 1) status = { cls: "ahead", text: `Ahead by ${fmt(Math.floor(delta))}` };
   else if (delta > -1) status = { cls: "on", text: "On track" };
   else status = { cls: "behind", text: `Behind by ${fmt(Math.ceil(-delta))}` };
 
-  return { byDate, target, done, end, started, ended, elapsed, daysLeft, pct, expected, delta,
+  return { byDate, target, done, completed, completedAt, end, started, ended, elapsed, daysLeft, pct, expected, delta,
            remaining, needPerDay, todayAmt, maxDay, status, streak: streakOf(byDate) };
 }
 
@@ -127,7 +160,24 @@ function streakOf(byDate) {
 function unitOf(g) { return g.type === "daily" ? "days" : (g.unit || (g.type === "times" ? "times" : "")); }
 function progressText(g, s) { return `${fmt(s.done)} / ${fmt(s.target)} ${unitOf(g)}`.trim(); }
 function colorOf(g) { return CATEGORIES[g.cat]?.color || "#4f46e5"; }
-const isActive = (g, s = goalStats(g)) => s.started && !s.ended;
+
+// Lifecycle: archived > completed > upcoming > expired > active.
+// A completed goal auto-archives 30 days after it was completed unless the user
+// chose to keep it in Completed (keepCompleted).
+function isArchived(g, s = goalStats(g)) {
+  if (g.archivedAt) return true;
+  if (!s.completed || g.keepCompleted || !s.completedAt) return false;
+  return diffDays(s.completedAt, todayStr()) >= AUTO_ARCHIVE_DAYS;
+}
+function lifecycleOf(g, s = goalStats(g)) {
+  if (isArchived(g, s)) return "archived";
+  if (s.completed) return "completed";
+  if (!s.started) return "upcoming";
+  if (s.ended) return "expired";
+  return "active";
+}
+const LIFECYCLE_LABELS = { active: "Active", completed: "Completed", archived: "Archived", upcoming: "Upcoming", expired: "Expired" };
+const isActive = (g, s = goalStats(g)) => lifecycleOf(g, s) === "active";
 
 function addLog(goalId, amount, date = todayStr()) {
   const log = { id: uid(), goalId, date, amount, ts: Date.now() };
@@ -159,6 +209,8 @@ function makeGoal(raw, cats = CATEGORIES) {
   if (!PRIORITIES[priority]) errors.push("priority must be high, medium or low");
   const visibility = raw.visibility ?? raw.vis ?? "private";
   if (!["private", "public"].includes(visibility)) errors.push("visibility must be private or public");
+  const archivedAt = raw.archivedAt ?? raw.archived_at ?? "";
+  if (archivedAt && !isDate(archivedAt)) errors.push("archivedAt must be a valid date (YYYY-MM-DD)");
   if (errors.length) return { errors };
   const catId = raw.category ?? raw.cat ?? "other";
   return { goal: {
@@ -166,6 +218,7 @@ function makeGoal(raw, cats = CATEGORIES) {
     unit: type === "total" ? String(raw.unit ?? "").trim().slice(0, 20) : type === "times" ? "times" : "",
     step, days, start: raw.start, cat: cats[catId] ? catId : "other",
     icon: String(raw.icon || "🎯").slice(0, 4), vis: visibility, priority,
+    archivedAt: archivedAt || "", keepCompleted: !!raw.keepCompleted,
   } };
 }
 
@@ -188,7 +241,9 @@ function exportPayload() {
       return {
         id: g.id, name: g.name, type: g.type, target: g.target, unit: g.unit, step: g.step, days: g.days,
         start: g.start, end: s.end, category: g.cat, priority: g.priority, visibility: g.vis, icon: g.icon,
+        archivedAt: g.archivedAt || "", keepCompleted: !!g.keepCompleted, lifecycle: lifecycleOf(g, s),
         summary: { done: r2(s.done), target: s.target, percent: Math.round(s.pct * 1000) / 10, status: s.status.cls,
+                   completed: s.completed, completedAt: s.completedAt, archived: isArchived(g, s),
                    remaining: r2(s.remaining), needPerDay: r2(s.needPerDay), daysLeft: s.daysLeft, streak: s.streak, todayAmount: r2(s.todayAmt) },
       };
     }),
@@ -241,10 +296,77 @@ function logsCsv() {
   return rows.map((r) => r.map(csvCell).join(",")).join("\n");
 }
 function download(name, text, mime) {
+  const blob = text instanceof Blob ? text : new Blob([text], { type: mime });
   const a = document.createElement("a");
-  a.href = URL.createObjectURL(new Blob([text], { type: mime })); a.download = name;
+  a.href = URL.createObjectURL(blob); a.download = name;
   document.body.appendChild(a); a.click(); a.remove();
   setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+}
+
+// ---------------------------------------------------------------- Excel backup (.xlsx)
+function workbookSheets() {
+  const goalRows = [["Name", "Type", "Category", "Priority", "Visibility", "Lifecycle", "Start", "End",
+    "Target", "Done", "Unit", "Percent", "Streak", "Archived", "Completed on", "Icon"]];
+  for (const g of state.goals) {
+    const s = goalStats(g), c = CATEGORIES[g.cat] || {}, p = PRIORITIES[g.priority] || PRIORITIES.medium;
+    goalRows.push([
+      g.name, TYPES[g.type] ? TYPES[g.type].replace(/^\S+\s/, "") : g.type, c.label || g.cat, p.label,
+      g.vis === "public" ? "Friends" : "Private", LIFECYCLE_LABELS[lifecycleOf(g, s)],
+      g.start, s.end, s.target, r2(s.done), unitOf(g), Math.round(s.pct * 1000) / 10,
+      s.streak, isArchived(g, s) ? "Yes" : "No", s.completedAt || "", g.icon,
+    ]);
+  }
+
+  const logRows = [["Date", "Goal", "Category", "Type", "Amount", "Unit", "Priority"]];
+  const byId = Object.fromEntries(state.goals.map((g) => [g.id, g]));
+  for (const l of [...state.logs].sort((a, b) => a.date.localeCompare(b.date) || a.ts - b.ts)) {
+    const g = byId[l.goalId]; if (!g) continue;
+    const c = CATEGORIES[g.cat] || {}, p = PRIORITIES[g.priority] || PRIORITIES.medium;
+    logRows.push([l.date, g.name, c.label || g.cat, TYPES[g.type] ? TYPES[g.type].replace(/^\S+\s/, "") : g.type, l.amount, unitOf(g), p.label]);
+  }
+
+  const taskRows = [["Board", "Title", "Notes", "Status", "Priority", "Due", "Minutes", "Focus", "Created", "Done"]];
+  for (const t of state.tasks) {
+    const b = state.boards.find((x) => x.id === t.boardId) || { name: "Inbox" };
+    taskRows.push([b.name, t.title, t.notes, t.status, (PRIORITIES[t.priority] || PRIORITIES.medium).label,
+      t.due || "", t.minutes || 0, t.focus || "", t.createdAt ? new Date(t.createdAt).toISOString().slice(0, 10) : "", t.doneAt || ""]);
+  }
+
+  const catRows = [["Category", "Icon", "Color"]];
+  for (const c of state.categories) catRows.push([c.label, c.icon, c.color]);
+
+  const active = state.goals.filter((g) => isActive(g)).length;
+  const completed = state.goals.filter((g) => goalStats(g).completed).length;
+  const archived = state.goals.filter((g) => isArchived(g)).length;
+  const summary = [
+    ["Habit Tracker backup"],
+    ["Generated", new Date().toLocaleString()],
+    ["Today", todayStr()],
+    [],
+    ["Metric", "Value"],
+    ["Goals", state.goals.length],
+    ["Active goals", active],
+    ["Completed goals", completed],
+    ["Archived goals", archived],
+    ["Logs", state.logs.length],
+    ["Boards", state.boards.length],
+    ["Tasks", state.tasks.length],
+  ];
+
+  return [
+    { name: "Summary", rows: summary },
+    { name: "Goals", rows: goalRows },
+    { name: "Logs", rows: logRows },
+    { name: "Tasks", rows: taskRows },
+    { name: "Categories", rows: catRows },
+  ];
+}
+
+function exportXlsx() {
+  if (!window.XLSXExport) { toast("Excel export is not available"); return; }
+  const blob = window.XLSXExport.build(workbookSheets());
+  download(`habit-tracker-${todayStr()}.xlsx`, blob, blob.type);
+  toast("Excel backup downloaded 📊");
 }
 
 // ---------------------------------------------------------------- tiny SVG helpers
@@ -308,8 +430,8 @@ const view = $("#view"), titleEl = $("#title");
 
 function render() {
   $$(".tab").forEach((b) => b.classList.toggle("active", b.dataset.tab === tab));
-  titleEl.textContent = { today: "Today", goals: "My goals", boards: "Boards", insights: "Insights", backup: "Backup" }[tab];
-  view.innerHTML = { today: renderToday, goals: renderGoals, boards: () => window.Boards.renderView(), insights: renderInsights, backup: renderBackup }[tab]();
+  titleEl.textContent = { today: "Today", goals: "My goals", boards: "Boards", friends: "Friends", insights: "Insights", backup: "Backup" }[tab];
+  view.innerHTML = { today: renderToday, goals: renderGoals, boards: () => window.Boards.renderView(), friends: renderFriends, insights: renderInsights, backup: renderBackup }[tab]();
   view.classList.toggle("wide", tab === "boards" && window.Boards.isDetail());
   if (openDetailId) refreshDetail();
 }
@@ -378,6 +500,7 @@ function renderToday() {
     <p>${act.length ? `${touched} of ${act.length} goals logged today` : "No active goals today"}</p>
     <div class="bar"><i style="width:${act.length ? (touched / act.length) * 100 : 0}%"></i></div></div>`;
   html += window.Boards.focusBlock(true);
+  if (state.goals.length && !act.length) html += `<p class="hint" style="text-align:center">All goals are completed, archived, or upcoming — open Goals to see them.</p>`;
   if (state.goals.length) html += viewControls();
   const groups = state.settings.group === "priority"
     ? Object.entries(PRIORITIES).map(([k, p]) => [`${p.icon} ${p.label} priority`, act.filter((g) => g.priority === k)])
@@ -386,36 +509,67 @@ function renderToday() {
     if (!list.length) continue;
     html += `<div class="section-title">${label}</div>` + sorted(list).map(goalCard).join("");
   }
-  const upcoming = state.goals.filter((g) => !isActive(g));
+  const upcoming = state.goals.filter((g) => ["upcoming", "expired"].includes(lifecycleOf(g)));
   if (upcoming.length) html += `<p class="hint" style="text-align:center">${upcoming.length} goal(s) not active today - see the Goals tab.</p>`;
   return html;
 }
 
+function lifecycleChip(g, s, l) {
+  if (l === "completed") return `<span class="chip done">✅ Completed${s.completedAt ? " " + shortDate(s.completedAt) : ""}</span>`;
+  if (l === "archived") return `<span class="chip idle">📦 Archived${s.completedAt ? " · " + shortDate(s.completedAt) : ""}</span>`;
+  if (l === "expired") return `<span class="chip behind">⌛ Ended ${shortDate(s.end)}</span>`;
+  return "";
+}
+function lifecycleActions(g, l) {
+  if (reorderMode) return "";
+  const b = (act, label) => `<button data-act="${act}" data-id="${g.id}" type="button">${label}</button>`;
+  if (l === "completed") return `<div class="life-actions">${b("archive", "📦 Archive")}${b("startagain", "↻ Start again")}</div>`;
+  if (l === "archived") return `<div class="life-actions">${b("unarchive", "↩ Unarchive")}${b("startagain", "↻ Start again")}</div>`;
+  if (l === "expired") return `<div class="life-actions">${b("archive", "📦 Archive")}${b("startagain", "↻ Start again")}</div>`;
+  return "";
+}
+function goalListCard(g) {
+  const s = goalStats(g), c = colorOf(g), cat = CATEGORIES[g.cat] || {}, l = lifecycleOf(g, s);
+  const arrows = reorderMode
+    ? `<div class="arrows"><button data-act="up" data-id="${g.id}" aria-label="Move up">▲</button><button data-act="down" data-id="${g.id}" aria-label="Move down">▼</button></div>` : "";
+  const open = reorderMode ? "" : `data-act="open" data-id="${g.id}" style="cursor:pointer"`;
+  return `<div class="card goal" data-gid="${g.id}">
+    ${ring(s.pct, 54, 7, c, Math.floor(s.pct * 100) + "%")}
+    <div class="main" ${open}><div class="name">${esc(g.icon)} ${esc(g.name)} <span class="vis">${g.vis === "public" ? "🌐" : "🔒"}</span></div>
+    <div class="sub">${esc(progressText(g, s))} · ${esc(cat.icon || "")} ${esc(cat.label || "")}</div>
+    <div class="bar dark" style="--c:${c};margin:8px 0 2px"><i style="width:${s.pct * 100}%"></i></div>
+    ${lifecycleChip(g, s, l)}${prioChip(g)}${lifecycleActions(g, l)}</div>${arrows}</div>`;
+}
+
 function renderGoals() {
   if (!state.goals.length) return emptyState();
-  const groups = [
-    ["Active", state.goals.filter((g) => isActive(g))],
-    ["Upcoming", state.goals.filter((g) => !goalStats(g).started)],
-    ["Finished", state.goals.filter((g) => goalStats(g).ended)],
-  ];
+  const all = state.goals;
+  const q = goalSearch.trim().toLowerCase();
+  const matches = (g) => !q || g.name.toLowerCase().includes(q) || (CATEGORIES[g.cat] && CATEGORIES[g.cat].label.toLowerCase().includes(q)) || (g.icon || "").includes(q);
+  const byLife = { active: [], upcoming: [], completed: [], expired: [], archived: [] };
+  for (const g of all) if (matches(g)) byLife[lifecycleOf(g)].push(g);
+  const completedCount = byLife.completed.length;
+  const FILTERS = [["active", "Active"], ["completed", "Completed"], ["archived", "Archived"], ["all", "All"]];
   let html = `<div class="toolbar">
       <button class="${reorderMode ? "btn-primary" : "btn-ghost"} small" data-act="reorder">${reorderMode ? "✓ Done reordering" : "↕ Reorder"}</button>
-      <button class="btn-ghost small" data-act="cats">🏷 Categories</button></div>`;
+      <button class="btn-ghost small" data-act="cats">🏷 Categories</button>
+      ${completedCount ? `<button class="btn-ghost small" data-act="archivecompleted">📦 Archive completed (${completedCount})</button>` : ""}</div>`;
+  html += `<div class="search-row"><input id="goalSearch" type="search" placeholder="Search goals…" value="${esc(goalSearch)}" autocomplete="off"></div>`;
+  html += `<div class="chips fchips">${FILTERS.map(([k, label]) => `<button class="chip ${goalFilter === k ? "on" : ""}" data-act="goalfilter" data-k="${k}" type="button">${label}${k === "all" ? ` (${all.length})` : ""}</button>`).join("")}</div>`;
   html += viewControls();
   if (reorderMode) html += `<p class="hint">Use ▲ ▼ to move a goal up or down. Your order is used when "Order" is set to "My order".</p>`;
+  const groups = goalFilter === "all"
+    ? [["Active", byLife.active], ["Upcoming", byLife.upcoming], ["Completed", byLife.completed], ["Expired", byLife.expired], ["Archived", byLife.archived]]
+    : goalFilter === "active"
+      ? [["Active", byLife.active], ["Upcoming", byLife.upcoming]]
+      : [[LIFECYCLE_LABELS[goalFilter], byLife[goalFilter]]];
   for (const [label, list] of groups) {
     if (!list.length) continue;
     html += `<div class="section-title">${label} (${list.length})</div><div class="glist">`;
-    html += sorted(list).map((g) => {
-      const s = goalStats(g), c = colorOf(g), cat = CATEGORIES[g.cat] || {};
-      const arrows = reorderMode
-        ? `<div class="arrows"><button data-act="up" data-id="${g.id}" aria-label="Move up">▲</button><button data-act="down" data-id="${g.id}" aria-label="Move down">▼</button></div>` : "";
-      return `<div class="card goal" data-gid="${g.id}" ${reorderMode ? "" : `data-act="open" data-id="${g.id}" style="cursor:pointer"`}>
-        ${ring(s.pct, 54, 7, c, Math.floor(s.pct * 100) + "%")}
-        <div class="main"><div class="name">${esc(g.icon)} ${esc(g.name)} <span class="vis">${g.vis === "public" ? "🌐" : "🔒"}</span></div>
-        <div class="sub">${esc(progressText(g, s))} · ${esc(cat.icon || "")} ${esc(cat.label || "")}</div>
-        <div class="bar dark" style="--c:${c};margin:8px 0 2px"><i style="width:${s.pct * 100}%"></i></div>${prioChip(g)}</div>${arrows}</div>`;
-    }).join("") + "</div>";
+    html += sorted(list).map(goalListCard).join("") + "</div>";
+  }
+  if (!groups.some(([, list]) => list.length)) {
+    html += `<p class="hint" style="text-align:center;margin-top:20px">No ${goalFilter === "all" ? "" : LIFECYCLE_LABELS[goalFilter].toLowerCase() + " "}goals here yet.</p>`;
   }
   return html;
 }
@@ -426,6 +580,27 @@ function moveGoal(id, dir, ids) {
   const a = state.goals.findIndex((g) => g.id === id), b = state.goals.findIndex((g) => g.id === ids[j]);
   [state.goals[a], state.goals[b]] = [state.goals[b], state.goals[a]];
   save(); render();
+}
+
+// Create a fresh goal from a completed/archived one. Logs stay with the old goal.
+function startAgain(id) {
+  const old = state.goals.find((g) => g.id === id);
+  if (!old) return;
+  const res = makeGoal({ ...old, id: undefined, start: todayStr(), archivedAt: "", keepCompleted: false });
+  if (res.errors) { toast("⚠ " + res.errors[0]); return; }
+  state.goals.push(res.goal);
+  save(); render();
+  toast(`Started "${old.name}" again — fresh logs, same target`);
+}
+function archiveCompleted() {
+  const t = todayStr();
+  let n = 0;
+  for (const g of state.goals) {
+    if (lifecycleOf(g) === "completed") { g.archivedAt = t; n++; }
+  }
+  if (!n) { toast("No completed goals to archive"); return; }
+  save(); render();
+  toast(`Archived ${n} completed goal${n === 1 ? "" : "s"}`);
 }
 
 function renderInsights() {
@@ -464,11 +639,16 @@ function renderInsights() {
   const total = state.goals.length;
   const completed = state.goals.filter((g) => goalStats(g).status.cls === "done").length;
   const behind = state.goals.filter((g) => goalStats(g).status.cls === "behind").length;
+  const active = state.goals.filter((g) => isActive(g)).length;
+  const archived = state.goals.filter((g) => isArchived(g)).length;
   return `<div class="card"><div class="stats">
       <div class="stat"><b>🔥 ${overall}</b><span>day streak (any goal)</span></div>
       <div class="stat"><b>${completed}/${total}</b><span>goals completed</span></div>
       <div class="stat"><b>${state.logs.length}</b><span>total logs</span></div>
-      <div class="stat"><b>${behind}</b><span>goals behind pace</span></div></div></div>
+      <div class="stat"><b>${behind}</b><span>goals behind pace</span></div>
+      <div class="stat"><b>${active}</b><span>active goals</span></div>
+      <div class="stat"><b>${archived}</b><span>archived goals</span></div></div>
+      <p class="hint">Insights include every goal, even completed and archived ones. Archived goals keep their full history.</p></div>
     <div class="card"><h3 class="h">Goals logged per day (last 14 days)</h3><div class="bars">${bars}</div></div>
     <div class="card"><h3 class="h">Average progress by category</h3>${cats}</div>
     <div class="card"><h3 class="h">Average progress by priority</h3>${prios}</div>
@@ -476,22 +656,151 @@ function renderInsights() {
 }
 
 function renderBackup() {
+  const cl = window.Cloud ? Cloud.state() : { configured: false, signedIn: false };
+  const cloudLine = cl.signedIn
+    ? `☁️ Signed in as ${esc(cl.email)}${cl.dirty ? " · changes waiting to sync" : " · synced"}`
+    : cl.configured ? "☁️ Cloud is configured but you are signed out." : "☁️ Cloud sync is not configured yet (see config.js).";
   return `<div class="card"><h3 class="h">Your data lives on this device</h3>
-    <p class="hint">Nothing is uploaded anywhere. Export a backup file now and then (or before clearing your browser data). Use Import to restore it, or to move to another phone.</p>
+    <p class="hint">Everything is saved in this browser. Export a backup file now and then (or before clearing your browser data). Use Import to restore it, or to move to another phone.</p>
+    <p class="hint">${cloudLine}</p>
     <div class="btn-row"><button class="btn-primary" data-act="export">⬇ Export backup (JSON)</button>
+    <button class="btn-ghost" data-act="exportxlsx">📊 Export Excel (.xlsx)</button>
     <button class="btn-ghost" data-act="exportcsv">📄 Export logs (CSV)</button>
-    <label class="btn-ghost" style="text-align:center;cursor:pointer">⬆ Import backup<input id="importFile" type="file" accept="application/json" hidden></label></div></div>
+    <label class="btn-ghost" style="text-align:center;cursor:pointer">⬆ Import backup<input id="importFile" type="file" accept="application/json" hidden></label></div>
+    <div class="btn-row"><button class="btn-ghost" data-act="account">👤 ${cl.signedIn ? "Account and sync" : "Sign in to sync"}</button></div></div>
     <div class="card"><h3 class="h">Plans and tasks</h3>
     <p class="hint">Import a plan (JSON or a CSV spreadsheet) into your Boards, or export your tasks to a spreadsheet. Plan files are in the <code>plans</code> folder.</p>
     <div class="btn-row">${window.Boards.backupButtons()}</div></div>
     <div class="card"><h3 class="h">Try it out</h3>
     <p class="hint">Loads 4 sample goals with some history so you can see the charts. It adds to your data; it does not replace it.</p>
     <div class="btn-row"><button class="btn-ghost" data-act="sample">Load sample data</button></div></div>
+    <div class="card"><h3 class="h">Appearance</h3>
+    <p class="hint">Choose how the app looks. Auto follows your device.</p>
+    <div class="btn-row">${["auto", "light", "dark"].map((k) => `<button class="${state.settings.theme === k ? "btn-primary" : "btn-ghost"} small" data-act="theme" data-k="${k}">${k[0].toUpperCase() + k.slice(1)}</button>`).join("")}</div></div>
+    ${window.SheetsSync ? SheetsSync.renderCard() : `<div class="card"><p class="hint">Sheets sync is not available.</p></div>`}
+    ${window.Reminders ? Reminders.renderCard() : `<div class="card"><p class="hint">Reminders are not available.</p></div>`}
     <div class="card"><h3 class="h">Danger zone</h3>
     <p class="hint">Deletes all goals, logs, boards and tasks from this device. Export first if unsure.</p>
     <div class="btn-row"><button class="btn-danger" data-act="wipe">Delete everything</button></div></div>
-    <p class="hint" style="text-align:center">Phase 1 · solo mode · ${state.goals.length} goals · ${state.logs.length} logs · ${state.tasks.length} tasks</p>`;
+    <p class="hint" style="text-align:center">Local mode · ${state.goals.length} goals (${state.goals.filter((g) => isActive(g)).length} active, ${state.goals.filter((g) => lifecycleOf(g) === "completed").length} completed, ${state.goals.filter((g) => isArchived(g)).length} archived) · ${state.logs.length} logs · ${state.tasks.length} tasks</p>`;
 }
+
+// ---------------------------------------------------------------- account and friends
+function cloudWhen(iso) {
+  if (!iso) return "not yet";
+  const d = new Date(iso);
+  return isNaN(d.getTime()) ? "not yet" : d.toLocaleString();
+}
+
+function renderFriends() {
+  const cl = window.Cloud ? Cloud.state() : { configured: false, signedIn: false };
+  if (!cl.configured) {
+    return `<div class="card empty"><div class="big">👥</div><h2>Friends need cloud sync</h2>
+      <p>Friends, invite links, and shared goals arrive in the next phase. First, connect a Supabase project so accounts can exist.</p>
+      <p class="hint">See <code>docs/cloud.md</code> and <code>config.js</code>.</p>
+      <div class="btn-row"><button class="btn-primary" data-act="account">Set up account</button></div></div>`;
+  }
+  if (!cl.signedIn) {
+    return `<div class="card empty"><div class="big">👥</div><h2>Sign in to add friends</h2>
+      <p>See each other's goals side by side, cheer each other on, and join shared boards.</p>
+      <div class="btn-row"><button class="btn-primary" data-act="account">Sign in</button></div></div>`;
+  }
+  return `<div class="card empty"><div class="big">👥</div><h2>Hi ${esc(cl.name || "there")}</h2>
+    <p>Your account is ready. Friend requests, invite links, and side-by-side goal views are the next feature to build.</p>
+    <p class="hint">Signed in as ${esc(cl.email)}.</p>
+    <div class="btn-row"><button class="btn-ghost" data-act="account">Account and sync</button></div></div>`;
+}
+
+function accountSheet() {
+  const cl = window.Cloud ? Cloud.state() : { configured: false, signedIn: false };
+  let body;
+  if (!cl.configured) {
+    const gState = (window.GoogleAuth && GoogleAuth.state) ? GoogleAuth.state() : { signedIn: false };
+    body = `<div class="card soft"><h3 class="h">Cloud sync (Supabase) is off</h3>
+      <p class="hint">Supabase is not configured. You can still sign in with Google to sync to a Google Sheet.</p></div>
+      ${gState.signedIn
+        ? `<div class="cloud-account"><div class="avatar">${esc((gState.name || "?").charAt(0).toUpperCase())}</div><div><b>${esc(gState.name || "Signed in")}</b><div class="hint">${esc(gState.email)}</div></div></div>
+           <div class="btn-row"><button class="btn-ghost" data-act="g-signout">Sign out of Google</button></div>`
+        : `<div class="auth-actions"><button class="btn-primary" data-act="g-signin">Sign in with Google</button></div>
+           <p class="hint">Google sign-in lets you sync goals to a shared Google Sheet with friends.</p>`}
+      <div class="card soft"><h3 class="h">Set up Supabase (optional)</h3>
+      <p class="hint">For full cloud sync and automatic daily backup, connect a Supabase project:</p>
+      <ol class="steps"><li>Create a free project at supabase.com.</li><li>Run <code>supabase/schema.sql</code> in the SQL editor.</li><li>Copy the project URL and anon key into <code>config.js</code>.</li><li>Reload the app.</li></ol>
+      <p class="hint">Full instructions: <code>docs/cloud.md</code>.</p></div>
+      <p class="hint">You can keep using the app without an account. Your data stays in this browser.</p>`;
+  } else if (!cl.signedIn) {
+    body = `<p class="hint">Sign in to sync across devices, keep a cloud copy, and share goals with friends. Without an account, everything stays in this browser.</p>
+      <div class="auth-actions"><button class="btn-primary" data-act="cloud-google">Continue with Google</button></div>
+      <div class="or"><span>or</span></div>
+      <form id="magicForm" class="auth-actions">
+        <label class="f" style="margin:0">Email<input name="email" type="email" autocomplete="email" placeholder="you@example.com" required></label>
+        <button class="btn-ghost" type="submit">✉️ Email me a sign-in link</button>
+      </form>
+      <p class="hint">No password needed. We only use your email to sign you in.</p>`;
+  } else {
+    const status = cl.syncing ? "Syncing…" : cl.dirty ? "Changes waiting to sync" : "Up to date";
+    body = `<div class="cloud-account">
+        <div class="avatar">${esc((cl.name || "?").charAt(0).toUpperCase())}</div>
+        <div><b>${esc(cl.name || "Signed in")}</b><div class="hint">${esc(cl.email)}</div></div></div>
+      <div class="cloud-status ${cl.dirty ? "dirty" : "ok"}"><span class="dot"></span>${status}${cl.lastError ? ` · <span class="err">${esc(cl.lastError)}</span>` : ""}</div>
+      <p class="hint">Last sync: ${esc(cloudWhen(cl.lastSyncedAt))}</p>
+      <div class="btn-row"><button class="btn-primary" data-act="cloud-sync">Sync now</button>
+      <button class="btn-ghost" data-act="cloud-signout">Sign out</button></div>
+      <p class="hint">Signing out keeps this browser's copy. Use Backup to export a file at any time.</p>`;
+  }
+  openSheet(`<div data-cloud-sheet><h2 style="margin:6px 0 0">👤 Account</h2>${body}</div>`);
+  const mf = $("#magicForm");
+  if (mf) mf.addEventListener("submit", (e) => {
+    e.preventDefault();
+    if (window.Cloud) Cloud.sendMagicLink(mf.email.value.trim());
+  });
+}
+
+function cloudConflict(remote) {
+  const localCount = state.goals.length;
+  const remoteCount = (remote.goals || []).length;
+  openSheet(`<div data-cloud-sheet><h2>☁️ Two copies of your data</h2>
+    <p>This device has <b>${localCount}</b> goal${localCount === 1 ? "" : "s"} that haven't been uploaded. Your account already has <b>${remoteCount}</b> goal${remoteCount === 1 ? "" : "s"}.</p>
+    <p class="hint">Choose which copy to keep. Nothing is deleted from this browser until you choose, and you can export a backup first from the Backup tab.</p>
+    <div class="btn-row"><button class="btn-primary" data-act="cloud-keepdevice">Keep this device's data</button>
+    <button class="btn-ghost" data-act="cloud-usecloud">Use my cloud data</button></div></div>`);
+}
+
+function cloudUploadPrompt() {
+  openSheet(`<div data-cloud-sheet><h2>☁️ Upload this device?</h2>
+    <p>Your account is empty. Upload the <b>${state.goals.length}</b> goal${state.goals.length === 1 ? "" : "s"} and <b>${state.logs.length}</b> logs on this device?</p>
+    <p class="hint">This links the data in this browser to your account. You can still export a backup at any time.</p>
+    <div class="btn-row"><button class="btn-primary" data-act="cloud-upload">Upload to my account</button>
+    <button class="btn-ghost" data-act="close">Not now</button></div></div>`);
+}
+
+window.CloudUI = {
+  conflict: cloudConflict,
+  uploadPrompt: cloudUploadPrompt,
+  refresh() {
+    const el = sheetBody.querySelector("[data-cloud-sheet]");
+    if (!el) return;
+    const a = document.activeElement;
+    if (a && a.tagName === "INPUT" && el.contains(a)) return;   // don't wipe what someone is typing
+    accountSheet();
+  },
+};
+
+// Called by cloud.js after it pulls the account's data.
+function applyCloudState(remote) {
+  state = normalize({
+    goals: remote.goals || [],
+    logs: remote.logs || [],
+    categories: remote.categories || [],
+    settings: remote.settings || {},
+    boards: remote.boards || [],
+    tasks: remote.tasks || [],
+  });
+  rebuildCats();
+  save({ localOnly: true });   // do not push the freshly pulled data straight back
+  render();
+}
+window.applyCloudState = applyCloudState;
 
 // ---------------------------------------------------------------- sheet (modal)
 const sheet = $("#sheet"), sheetBody = $("#sheetBody");
@@ -512,11 +821,11 @@ function showDetail(id) { openDetailId = id; refreshDetail(true); }
 function refreshDetail(first) {
   const g = state.goals.find((x) => x.id === openDetailId);
   if (!g) { closeSheet(); return; }
-  const s = goalStats(g), c = colorOf(g), cat = CATEGORIES[g.cat] || CATEGORIES.other;
-  const logs = state.logs.filter((l) => l.goalId === g.id).sort((a, b) => b.date.localeCompare(a.date) || b.ts - a.ts).slice(0, 12);
+  const s = goalStats(g), c = colorOf(g), cat = CATEGORIES[g.cat] || CATEGORIES.other, l = lifecycleOf(g, s);
+  const logs = state.logs.filter((x) => x.goalId === g.id).sort((a, b) => b.date.localeCompare(a.date) || b.ts - a.ts).slice(0, 12);
   const html = `
     <div class="detail-head"><div class="emoji">${esc(g.icon)}</div>
-      <div><h2>${esc(g.name)}</h2><p>${esc(cat.icon)} ${esc(cat.label)} · ${TYPES[g.type]} · ${(PRIORITIES[g.priority] || PRIORITIES.medium).icon} ${(PRIORITIES[g.priority] || PRIORITIES.medium).label} priority · ${g.vis === "public" ? "🌐 public" : "🔒 private"}</p></div></div>
+      <div><h2>${esc(g.name)}</h2><p>${esc(cat.icon)} ${esc(cat.label)} · ${TYPES[g.type]} · ${(PRIORITIES[g.priority] || PRIORITIES.medium).icon} ${(PRIORITIES[g.priority] || PRIORITIES.medium).label} priority · ${g.vis === "public" ? "🌐 public" : "🔒 private"} · ${LIFECYCLE_LABELS[l]}${s.completedAt ? " · completed " + shortDate(s.completedAt) : ""}</p></div></div>
     <div class="card hero">
       ${ring(s.pct, 128, 14, c, Math.floor(s.pct * 100) + "%", "complete", true)}
       <div><div class="stat" style="margin-bottom:8px"><b>${esc(progressText(g, s))}</b><span>progress</span></div>
@@ -528,15 +837,22 @@ function refreshDetail(first) {
       <div class="stat"><b>🔥 ${s.streak}</b><span>day streak</span></div></div></div>
     <div class="card"><h3 class="h">Progress vs pace</h3>${paceChart(g, s)}</div>
     <div class="card"><h3 class="h">Calendar</h3>${heatmap(g, s)}</div>
-    <div class="card"><h3 class="h">Log for a day</h3>
+    ${l === "completed" || l === "archived" || l === "expired"
+      ? `<div class="card"><h3 class="h">${l === "completed" ? "Completed" : l === "archived" ? "Archived" : "Ended"}</h3>
+          <p class="hint">${l === "completed" ? "This goal reached its target. It no longer appears in Today or Active." : l === "archived" ? "This goal is archived. Its full history is kept and still appears in Insights." : "The goal period ended before the target was reached."}</p></div>`
+      : `<div class="card"><h3 class="h">Log for a day</h3>
       <form id="logForm" class="row">
         <label class="f" style="margin:0">Date<input type="date" name="date" value="${todayStr()}" min="${g.start}" required></label>
         ${g.type === "daily" ? "" : `<label class="f" style="margin:0">Amount<input type="number" name="amount" step="any" min="0.01" value="${g.step || 1}" required></label>`}
-        <button class="btn-primary" type="submit">${g.type === "daily" ? "Mark done" : "Add"}</button></form></div>
+        <button class="btn-primary" type="submit">${g.type === "daily" ? "Mark done" : "Add"}</button></form></div>`}
     <div class="card"><h3 class="h">Recent logs</h3>
       ${logs.length ? `<ul class="loglist">${logs.map((l) => `<li><span>${shortDate(l.date)} · <b>${g.type === "daily" ? "done" : "+" + fmt(l.amount)}</b></span>
         <button class="x" data-act="dellog" data-id="${l.id}" aria-label="Delete log">✕</button></li>`).join("")}</ul>` : `<p class="hint">Nothing logged yet.</p>`}</div>
-    <div class="btn-row"><button class="btn-ghost" data-act="edit" data-id="${g.id}">✏️ Edit goal</button>
+    <div class="btn-row">
+      ${l === "completed" ? `<button class="btn-ghost" data-act="archive" data-id="${g.id}">📦 Archive</button><button class="btn-ghost" data-act="startagain" data-id="${g.id}">↻ Start again</button>` : ""}
+      ${l === "archived" ? `<button class="btn-ghost" data-act="unarchive" data-id="${g.id}">↩ Unarchive</button><button class="btn-ghost" data-act="startagain" data-id="${g.id}">↻ Start again</button>` : ""}
+      ${l === "expired" ? `<button class="btn-ghost" data-act="archive" data-id="${g.id}">📦 Archive</button><button class="btn-ghost" data-act="startagain" data-id="${g.id}">↻ Start again</button>` : ""}
+      <button class="btn-ghost" data-act="edit" data-id="${g.id}">✏️ Edit goal</button>
       <button class="btn-danger" data-act="delete" data-id="${g.id}">🗑 Delete</button></div>`;
   if (first) openSheet(html);
   else { const st = sheet.querySelector(".sheet-panel").scrollTop; sheetBody.innerHTML = html; sheet.querySelector(".sheet-panel").scrollTop = st; }
@@ -550,7 +866,7 @@ const TEMPLATES = {
 };
 function goalForm(g) {
   const edit = !!g;
-  const v = g || { name: "", cat: "health", icon: "💪", type: "total", target: 500, unit: "push-ups", step: 20, days: 60, start: todayStr(), vis: "private", priority: "medium" };
+  const v = g || { name: "", cat: "health", icon: "💪", type: "total", target: 500, unit: "push-ups", step: 20, days: 60, start: todayStr(), vis: "private", priority: "medium", archivedAt: "", keepCompleted: false };
   const html = `<h2 style="margin:6px 0 0">${edit ? "Edit goal" : "New goal"}</h2>
   <form id="goalForm">
     ${edit ? "" : `<p class="hint" style="margin-bottom:6px">Quick start:</p>
@@ -619,6 +935,7 @@ function goalForm(g) {
       id: g ? g.id : undefined, name: f.get("name"), type: f.get("type"), target: f.get("target"),
       unit: f.get("unit"), step: Number(f.get("step")) || 1, days: f.get("days"), start: f.get("start"),
       category: f.get("cat"), icon: f.get("icon"), visibility: f.get("vis"), priority: f.get("priority"),
+      archivedAt: g ? g.archivedAt : "", keepCompleted: g ? g.keepCompleted : false,
     };
     const isNewCat = raw.category === "__new";
     if (isNewCat) {
@@ -705,6 +1022,18 @@ document.addEventListener("click", (e) => {
   switch (el.dataset.act) {
     case "new": goalForm(); break;
     case "close": closeSheet(); break;
+    case "account": accountSheet(); break;
+    case "g-signin": if (window.GoogleAuth) GoogleAuth.signIn(); break;
+    case "g-signout": if (window.GoogleAuth) { GoogleAuth.signOut(); accountSheet(); } break;
+    case "sync-now": if (window.SheetsSync) SheetsSync.syncNow(); break;
+    case "remind-request": if (window.Reminders) Reminders.requestPermission(); break;
+    case "remind-check": if (window.Reminders) Reminders.check(); break;
+    case "cloud-google": if (window.Cloud) Cloud.signInWithGoogle(); break;
+    case "cloud-sync": if (window.Cloud) Cloud.syncNow(); break;
+    case "cloud-signout": if (window.Cloud) Cloud.signOut(); closeSheet(); break;
+    case "cloud-upload": closeSheet(); if (window.Cloud) Cloud.pushLocal(); break;
+    case "cloud-keepdevice": closeSheet(); if (window.Cloud) Cloud.pushLocal(); break;
+    case "cloud-usecloud": closeSheet(); if (window.Cloud) Cloud.useRemote(); break;
     case "open": showDetail(id); break;
     case "add": logAndToast(id, Number(el.dataset.amt)); break;
     case "custom": customAmount(id); break;
@@ -732,6 +1061,27 @@ document.addEventListener("click", (e) => {
       save(); render(); toast(`Priority: ${PRIORITIES[g.priority].label}`);
       break;
     }
+    case "goalfilter":
+      goalFilter = el.dataset.k;
+      render();
+      break;
+    case "theme": {
+      const k = el.dataset.k;
+      if (["auto", "light", "dark"].includes(k)) { state.settings.theme = k; save(); applyTheme(); render(); toast("Theme: " + k); }
+      break;
+    }
+    case "archive": {
+      const g = state.goals.find((x) => x.id === id);
+      if (g) { g.archivedAt = todayStr(); save(); render(); toast("Goal archived 📦"); }
+      break;
+    }
+    case "unarchive": {
+      const g = state.goals.find((x) => x.id === id);
+      if (g) { g.archivedAt = ""; g.keepCompleted = true; save(); render(); toast("Goal moved back to Completed"); }
+      break;
+    }
+    case "startagain": startAgain(id); break;
+    case "archivecompleted": archiveCompleted(); break;
     case "reorder":
       reorderMode = !reorderMode;
       if (reorderMode && state.settings.sort !== "manual") { state.settings.sort = "manual"; save(); toast('Order set to "My order"'); }
@@ -753,6 +1103,7 @@ document.addEventListener("click", (e) => {
       break;
     }
     case "export": exportData(); break;
+    case "exportxlsx": exportXlsx(); break;
     case "exportcsv": exportCsv(); break;
     case "exporttasks": download(`habit-tracker-tasks-${todayStr()}.csv`, window.Boards.tasksCsv(), "text/csv"); toast("Tasks CSV downloaded"); break;
     case "sample": loadSample(); break;
@@ -761,6 +1112,17 @@ document.addEventListener("click", (e) => {
       break;
   }
 });
+
+document.addEventListener("input", (e) => {
+  if (e.target && e.target.id === "goalSearch") {
+    goalSearch = e.target.value;
+    render();
+    const el = $("#goalSearch");
+    if (el) { el.value = goalSearch; el.focus(); el.setSelectionRange(goalSearch.length, goalSearch.length); }
+  }
+});
+
+window.setGoalSearch = (v) => { goalSearch = v; render(); };
 
 document.addEventListener("submit", (e) => {
   if (e.target.id === "catForm") {
@@ -815,7 +1177,7 @@ function exportCsv() {
 
 function loadSample() {
   const start = addDays(todayStr(), -20);
-  const mk = (o) => ({ id: uid(), unit: "", step: 1, target: 0, days: 60, start, vis: "private", ...o });
+  const mk = (o) => ({ id: uid(), unit: "", step: 1, target: 0, days: 60, start, vis: "private", archivedAt: "", keepCompleted: false, ...o });
   const goals = [
     mk({ name: "Push-ups", icon: "💪", cat: "health", type: "total", target: 500, unit: "push-ups", step: 20, vis: "public", priority: "high" }),
     mk({ name: "Workouts", icon: "🏃", cat: "health", type: "times", target: 24, unit: "times", priority: "medium" }),
@@ -836,10 +1198,21 @@ function loadSample() {
 
 // ---------------------------------------------------------------- boot
 document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeSheet(); });
+applyTheme();
 render();
 // refresh when the date changes while the app stays open
 let lastDay = todayStr();
-document.addEventListener("visibilitychange", () => { if (!document.hidden && todayStr() !== lastDay) { lastDay = todayStr(); render(); } });
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden) return;
+  if (todayStr() !== lastDay) { lastDay = todayStr(); render(); }
+  if (window.Cloud) Cloud.refreshIfClean();
+});
+window.addEventListener("online", () => { if (window.Cloud) Cloud.retry(); });
+if (window.Cloud) Cloud.init();
+if (window.GoogleAuth) GoogleAuth.init();
+if (window.SheetsSync) SheetsSync.init();
+if (window.SheetsSync) SheetsSync.pullOnOpen();
+if (window.Reminders) Reminders.init();
 if ("serviceWorker" in navigator && location.protocol !== "file:") {
   navigator.serviceWorker.register("sw.js").catch(() => {});
 }

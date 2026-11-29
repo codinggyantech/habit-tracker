@@ -35,7 +35,29 @@ A machine-readable version is in `habit-data.schema.json`.
 | `priority` | `high` \| `medium` \| `low` | default `medium` |
 | `visibility` | `private` \| `public` | default `private` (used for sharing in a later phase) |
 | `icon` | string | one emoji |
+| `archivedAt` | `YYYY-MM-DD` or `""` | manual archive date; empty means not manually archived |
+| `keepCompleted` | boolean | if true, a completed goal stays in Completed instead of auto-archiving after 30 days |
 | `summary` | object | **read-only**, calculated on export, ignored on import |
+
+## Goal lifecycle (Active, Completed, Archived)
+
+The app derives a goal's lifecycle from its logs and dates:
+
+| Lifecycle | Meaning |
+|---|---|
+| `upcoming` | The start date is in the future |
+| `active` | Started, not ended, target not reached, not archived |
+| `completed` | `done >= target` |
+| `expired` | The end date passed before the target was reached |
+| `archived` | Manually archived, or completed more than 30 days ago |
+
+- Completed goals do **not** appear in Today or the Active list.
+- Completed goals appear in the Goals tab under **Completed**.
+- After 30 days, a completed goal moves to **Archived** automatically.
+- `keepCompleted: true` prevents that automatic move.
+- Archived goals still appear in Insights and keep all their logs.
+- `summary.completedAt` is calculated on export and is the date the target was first reached.
+- "Start again" creates a new goal with the same settings, a fresh start date, and no logs.
 
 ## Goal types (what "custom" vs "daily habit" means)
 - **`daily`** - a habit done once a day. Each day with a log counts as 1; the target is every day of `days`.

@@ -1,0 +1,62 @@
+name: Deploy Habit Tracker to GitHub Pages
+
+# Deploys the static app to GitHub Pages. Secrets are injected into config.js at
+# build time so they never have to be committed to the repository.
+#
+# Required repository secrets (Settings -> Secrets and variables -> Actions):
+#   SUPABASE_URL        (optional - leave empty for guest-only mode)
+#   SUPABASE_ANON_KEY   (optional - leave empty for guest-only mode)
+#
+# Required setup (one time):
+#   Settings -> Pages -> Source: "GitHub Actions"
+#   Google Cloud Console -> OAuth client -> add the deployed URL to
+#     "Authorised JavaScript origins" and "Authorised redirect URIs".
+#   Supabase (if used) -> Authentication -> URL Configuration -> add the
+#     deployed URL to "Redirect URLs".
+
+on:
+  push:
+    branches: [main, deployment]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Inject runtime config from secrets
+        run: |
+          cat > config.js <<'EOF'
+          window.HABIT_CONFIG = {
+            SUPABASE_URL: "${{ secrets.SUPABASE_URL }}",
+            SUPABASE_ANON_KEY: "${{ secrets.SUPABASE_ANON_KEY }}",
+          };
+          EOF
+          echo "config.js written"
+
+      - name: Upload Pages artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: .
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4

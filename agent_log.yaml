@@ -1,0 +1,127 @@
+# Agent activity log for the Habit Tracker project.
+# Every agent action (file writes, tests, decisions) is appended here.
+# Format: YAML list under `entries`.
+
+project: habit-tracker
+created: 2026-11-28
+agents:
+  - id: coordinator
+    name: "Beam (coordinator)"
+    role: "Plans features, spawns subagents, integrates, tests"
+    model: "opencode/beam-free"
+  - id: local-ollama
+    name: "Local Ollama"
+    role: "Requested by user; not available in this environment"
+    model: "ollama/* (none found)"
+    status: unavailable
+
+entries:
+  - timestamp: "2026-11-28T00:00:00Z"
+    agent: coordinator
+    action: "Created features.txt with the full feature list and build order"
+    files:
+      - features.txt
+    notes: "Includes Supabase config, auth, daily Sheets, Excel, friends, shared goals, insights, MCP, platform."
+
+  - timestamp: "2026-11-28T00:01:00Z"
+    agent: coordinator
+    action: "Created agent_log.yaml"
+    files:
+      - agent_log.yaml
+    notes: "This file. All subsequent agent actions are appended here."
+
+  - timestamp: "2026-11-28T00:10:00Z"
+    agent: subagent-A
+    action: "Created supabase/schema_phase3.sql (friends, invite links, shared goals, contributions, RLS, RPCs)"
+    files:
+      - supabase/schema_phase3.sql
+    notes: "Left schema.sql untouched. Includes create_shared_goal, join_shared_goal, redeem_invite, friends_of, etc."
+
+  - timestamp: "2026-11-28T00:11:00Z"
+    agent: subagent-B
+    action: "Created friends.js (Friends tab, requests, invites, side-by-side, shared goals) and appended CSS"
+    files:
+      - friends.js
+      - style.css
+    notes: "Redefines global renderFriends. Uses its own Supabase client. Did not modify app.js/index.html."
+
+  - timestamp: "2026-11-29T00:00:00Z"
+    agent: coordinator
+    action: "Subagent C (insights) appeared stuck; coordinator took over and created insights-extra.js"
+    files:
+      - insights-extra.js
+    notes: "Monthly/yearly summaries, per-goal monthly table, month picker, insights CSV export, global/friends placeholder."
+
+  - timestamp: "2026-11-29T00:01:00Z"
+    agent: coordinator
+    action: "Added config/env support and removed noisy optional script tag"
+    files:
+      - .env.example
+      - config.local.example.js
+      - .gitignore
+      - index.html
+    notes: "config.local.js is gitignored; users add the script tag manually."
+
+  - timestamp: "2026-11-29T00:10:00Z"
+    agent: coordinator
+    action: "Pivoted social layer to Google Sheets backend (no Supabase); created google-auth.js, sheets-sync.js, reminders.js"
+    files:
+      - google-auth.js
+      - sheets-sync.js
+      - reminders.js
+      - app.js
+      - index.html
+      - style.css
+    notes: "Google OAuth via GIS, sync button to a user-owned sheet, in-app reminders + Notification API. Supabase kept as optional."
+
+  - timestamp: "2026-11-29T00:11:00Z"
+    agent: coordinator
+    action: "Verified Backup tab renders Google Sheet sync card + Reminders card; account sheet shows Google sign-in; no console errors"
+    files: []
+    notes: "Bumped SW cache to v5."
+
+  - timestamp: "2026-11-29T00:20:00Z"
+    agent: coordinator
+    action: "Implemented single-user polish: goal search, manual theme toggle, recurring tasks, weekly summary, badges, monthly/yearly insights"
+    files:
+      - app.js
+      - boards.js
+      - insights-extra.js
+      - style.css
+      - features.txt
+    notes: "All verified in browser; no console errors. Tests pass (16 JS + 14 Python)."
+
+  - timestamp: "2026-11-29T00:21:00Z"
+    agent: coordinator
+    action: "Implemented Google Sheets backend layer: google-auth.js, sheets-sync.js, reminders.js; wired into app.js/index.html"
+    files:
+      - google-auth.js
+      - sheets-sync.js
+      - reminders.js
+      - app.js
+      - index.html
+    notes: "Google OAuth via GIS, sync button to a user-owned sheet, in-app reminders + Notification API. Verified in browser."
+
+  - timestamp: "2026-11-29T00:30:00Z"
+    agent: coordinator
+    action: "Rewrote friends.js to use Google Sheets as backend (no Supabase): friends, shared goals, per-member contributions, side-by-side view"
+    files:
+      - friends.js
+      - features.txt
+    notes: "Uses GoogleAuth + SheetsSync. Tabs: Friends, SharedGoals, Members, Contributions. Verified in browser (sign-in prompt renders, no errors)."
+
+  - timestamp: "2026-11-29T00:40:00Z"
+    agent: coordinator
+    action: "Added auto-sync to sheets-sync.js: changed() (debounced push on save) + pullOnOpen() (pull on app open if not dirty)"
+    files:
+      - sheets-sync.js
+      - app.js
+    notes: "Personal data now syncs to Google Sheet automatically when signed in + sheet ID set. Falls back to manual Sync button."
+
+  - timestamp: "2026-11-29T00:41:00Z"
+    agent: coordinator
+    action: "Final verification: all tabs render, no console errors, 16 JS + 14 Python tests pass"
+    files: []
+    notes: "Updated features.txt and agent_log.yaml. SW cache v5."
+
+

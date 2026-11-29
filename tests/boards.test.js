@@ -138,3 +138,89 @@ test("a quick (anonymous) task lands in the Inbox focused today", () => {
   const t = JSON.parse(b.run(`JSON.stringify(Boards.addTask("inbox", "Call the electrician", { focus: todayStr() }))`));
   assert.strictEqual(t.boardId, "inbox"); assert.strictEqual(t.focus, "2026-10-31"); assert.strictEqual(t.status, "todo");
 });
+
+test("a completed goal leaves Today/Active and moves to Completed", () => {
+  const b = boot();
+  b.run(`
+    const g = makeGoal({ name: "Finished push-ups", type: "total", target: 10, unit: "reps", step: 1,
+      days: 30, start: addDays(todayStr(), -5), category: "health" }).goal;
+    state.goals.push(g);
+    state.logs.push({ id: "done-log", goalId: g.id, date: todayStr(), amount: 10, ts: Date.now() });
+    save();
+  `);
+  assert.strictEqual(b.run(`lifecycleOf(state.goals[0])`), "completed");
+  assert.strictEqual(b.run(`isActive(state.goals[0])`), false);
+  assert.ok(!b.run(`renderToday()`).includes("Finished push-ups"), "completed goal is not on Today");
+});
+
+test("a completed goal auto-archives after 30 days unless keepCompleted is set", () => {
+  const b = boot();
+  b.run(`
+    const g = makeGoal({ name: "Old win", type: "total", target: 1, unit: "reps", step: 1,
+      days: 60, start: addDays(todayStr(), -40), category: "health" }).goal;
+    state.goals.push(g);
+    state.logs.push({ id: "old-log", goalId: g.id, date: addDays(todayStr(), -31), amount: 1, ts: Date.now() });
+    save();
+  `);
+  assert.strictEqual(b.run(`lifecycleOf(state.goals[0])`), "archived");
+  b.run(`state.goals[0].keepCompleted = true; save();`);
+  assert.strictEqual(b.run(`lifecycleOf(state.goals[0])`), "completed");
+});
+
+test("start again creates a fresh active goal and keeps old logs", () => {
+  const b = boot();
+  b.run(`
+    const g = makeGoal({ name: "Restart me", type: "times", target: 2, days: 30,
+      start: addDays(todayStr(), -5), category: "health" }).goal;
+    state.goals.push(g);
+    state.logs.push({ id: "r1", goalId: g.id, date: todayStr(), amount: 1, ts: Date.now() });
+    state.logs.push({ id: "r2", goalId: g.id, date: todayStr(), amount: 1, ts: Date.now() + 1 });
+    save();
+    startAgain(g.id);
+  `);
+  const goals = JSON.parse(b.run(`JSON.stringify(state.goals.map(g => ({ id: g.id, start: g.start, archivedAt: g.archivedAt })))`));
+  assert.strictEqual(goals.length, 2);
+  assert.notStrictEqual(goals[0].id, goals[1].id);
+  assert.strictEqual(goals[1].start, "2026-10-31");
+  assert.strictEqual(goals[1].archivedAt, "");
+  assert.strictEqual(b.run(`lifecycleOf(state.goals[1])`), "active");
+  assert.strictEqual(b.run(`state.logs.filter(l => l.goalId === state.goals[1].id).length`), 0);
+  assert.strictEqual(b.run(`state.logs.filter(l => l.goalId === state.goals[0].id).length`), 2);
+});
+
+test("Goals view exposes lifecycle filters and Insights keeps archived goals", () => {
+  const b = boot();
+  b.run(`
+    const g = makeGoal({ name: "Visible completed", type: "total", target: 1, unit: "reps", step: 1,
+      days: 30, start: addDays(todayStr(), -2), category: "health" }).goal;
+    state.goals.push(g);
+    state.logs.push({ id: "v1", goalId: g.id, date: todayStr(), amount: 1, ts: Date.now() });
+    goalFilter = "all"; save();
+  `);
+  const goals = b.run(`renderGoals()`);
+  assert.match(goals, /data-act="goalfilter"/);
+  assert.match(goals, /Completed/);
+  assert.match(goals, /Start again/);
+  assert.match(goals, /Archive completed/);
+  const insights = b.run(`renderInsights()`);
+  assert.match(insights, /archived goals/);
+  assert.match(insights, /1\/1/);
+});
+
+test("export/import preserves archivedAt and keepCompleted", () => {
+  const b = boot();
+  b.run(`
+    const g = makeGoal({ name: "Kept completed", type: "daily", days: 10,
+      start: addDays(todayStr(), -2), category: "mind", archivedAt: "2026-10-01", keepCompleted: true }).goal;
+    state.goals.push(g); save();
+  `);
+  const file = b.run(`JSON.stringify(exportPayload())`);
+  const payload = JSON.parse(file);
+  assert.strictEqual(payload.goals[0].archivedAt, "2026-10-01");
+  assert.strictEqual(payload.goals[0].keepCompleted, true);
+  assert.strictEqual(payload.goals[0].lifecycle, "archived");
+  const b2 = boot();
+  b2.run(`state = parseImport(${JSON.stringify(file)}).state;`);
+  assert.strictEqual(b2.run(`state.goals[0].archivedAt`), "2026-10-01");
+  assert.strictEqual(b2.run(`state.goals[0].keepCompleted`), true);
+});

@@ -4,6 +4,7 @@
 (function () {
   const STATUS = { todo: "To do", doing: "Doing", done: "Done" };
   const STATUS_ORDER = ["todo", "doing", "done"];
+  const REPEATS = { "": "None", daily: "Daily", weekly: "Weekly", monthly: "Monthly" };
   const INBOX = { id: "inbox", name: "Inbox", icon: "📥", color: "#64748b", cat: "" };
   const BOARD_ICONS = ["💪", "🚀", "💰", "🧘", "📚", "💼", "🏠", "✈️", "🎯", "🛒", "❤️", "🎨"];
   const ui = { boardId: null, filter: "week", col: "todo" };
@@ -33,6 +34,7 @@
       notes: String(raw.notes ?? "").slice(0, 500), status, priority: PRIORITIES[raw.priority] ? raw.priority : "medium",
       due: isDateStr(raw.due) ? raw.due : "", minutes, focus: isDateStr(raw.focus) ? raw.focus : "",
       createdAt: Number(raw.createdAt) || Date.now(), doneAt: status === "done" ? (isDateStr(raw.doneAt) ? raw.doneAt : todayStr()) : "",
+      repeat: REPEATS[raw.repeat] ? raw.repeat : "",
     } };
   }
   function normalizeBoards(rawBoards, rawTasks, cats) {
@@ -46,7 +48,7 @@
     boards.unshift({ ...INBOX, ...(inbox ? { name: inbox.name, icon: inbox.icon, color: inbox.color } : {}) });
     const ids = new Set(boards.map((b) => b.id));
     const tasks = [];
-    for (const t of Array.isArray(rawTasks) ? rawTasks : []) { const r = makeTask(t || {}, ids); if (r.task) tasks.push(r.task); }
+    for (const t of Array.isArray(rawTasks) ? rawTasks : []) { const r = makeTask(t || {}, ids); if (r.task) { if (!REPEATS[r.task.repeat]) r.task.repeat = ""; tasks.push(r.task); } }
     return { boards, tasks };
   }
 
@@ -86,7 +88,14 @@
     }
   }
   function setStatus(t, status) {
+    const wasDone = t.status === "done";
     t.status = status; t.doneAt = status === "done" ? todayStr() : "";
+    if (status === "done" && !wasDone && t.repeat && REPEATS[t.repeat]) {
+      const interval = t.repeat === "daily" ? 1 : t.repeat === "weekly" ? 7 : 30;
+      const baseDue = t.due || todayStr();
+      const r = makeTask({ boardId: t.boardId, title: t.title, notes: t.notes, status: "todo", priority: t.priority, due: addDays(baseDue, interval), minutes: t.minutes, focus: "", repeat: t.repeat }, new Set(state.boards.map((b) => b.id)));
+      if (r.task) { state.tasks.push(r.task); toast(`↻ Next ${REPEATS[t.repeat].toLowerCase()} task created`); }
+    }
     if (status === "done" && t.focus === todayStr()) { /* stays in today's list, shown as done */ }
   }
   // Deleting a board never deletes its tasks: they move to the Inbox.
@@ -111,7 +120,7 @@
       <button class="chk-btn ${t.status === "done" ? "on" : ""}" data-bd="task-toggle" data-id="${t.id}" aria-label="Mark ${t.status === "done" ? "not done" : "done"}">${t.status === "done" ? "✓" : ""}</button>
       <div class="t-main" data-bd="task-open" data-id="${t.id}">
         <div class="t-title">${esc(t.title)}</div>
-        <div class="t-meta">${di ? `<span class="due ${di.cls}">${di.t}</span>` : ""}${t.minutes ? `<span>${t.minutes} min</span>` : ""}<span title="${pr.label} priority">${pr.icon}</span>${ui.boardId ? "" : `<span>${esc(b.icon)} ${esc(b.name)}</span>`}</div>
+        <div class="t-meta">${di ? `<span class="due ${di.cls}">${di.t}</span>` : ""}${t.minutes ? `<span>${t.minutes} min</span>` : ""}${t.repeat ? `<span title="Repeats ${t.repeat}">🔁 ${REPEATS[t.repeat]}</span>` : ""}<span title="${pr.label} priority">${pr.icon}</span>${ui.boardId ? "" : `<span>${esc(b.icon)} ${esc(b.name)}</span>`}</div>
       </div>
       <div class="t-act">
         <button data-bd="task-focus" data-id="${t.id}" class="star ${isFocus(t) ? "on" : ""}" aria-label="Focus today" title="Focus today">★</button>
@@ -197,7 +206,7 @@
   /* ------------------------------------------------ sheets */
   function taskForm(id, boardId) {
     const t = id ? state.tasks.find((x) => x.id === id) : null;
-    const v = t || { title: "", notes: "", boardId: boardId || ui.boardId || "inbox", status: "todo", priority: "medium", due: "", minutes: 0, focus: "" };
+    const v = t || { title: "", notes: "", boardId: boardId || ui.boardId || "inbox", status: "todo", priority: "medium", due: "", minutes: 0, focus: "", repeat: "" };
     openSheet(`<h2 style="margin:6px 0 0">${t ? "Edit task" : "New task"}</h2>
       <form id="taskForm" data-id="${t ? t.id : ""}">
         <label class="f">Task<input name="title" required maxlength="120" value="${esc(v.title)}"></label>
@@ -206,6 +215,7 @@
           <label class="f">Status<select name="status">${STATUS_ORDER.map((k) => `<option value="${k}" ${k === v.status ? "selected" : ""}>${STATUS[k]}</option>`).join("")}</select></label></div>
         <div class="two"><label class="f">Due date<input name="due" type="date" value="${v.due}"></label>
           <label class="f">Minutes<input name="minutes" type="number" min="0" max="1440" value="${v.minutes || ""}"></label></div>
+        <label class="f">Repeat<select name="repeat">${Object.entries(REPEATS).map(([k, lbl]) => `<option value="${k}" ${k === (v.repeat || "") ? "selected" : ""}>${lbl}</option>`).join("")}</select></label>
         <label class="f">Priority</label>
         <div class="seg">${Object.entries(PRIORITIES).map(([k, p]) => `<label><input type="radio" name="priority" value="${k}" ${v.priority === k ? "checked" : ""}><span>${p.icon} ${p.label}</span></label>`).join("")}</div>
         <label class="f chk-line"><input type="checkbox" name="focus" ${v.focus === todayStr() ? "checked" : ""}> ⭐ Focus on this today</label>
@@ -344,8 +354,8 @@
   /* ------------------------------------------------ tasks CSV (export) */
   function tasksCsv() {
     const q = (v) => (typeof v === "number" ? String(v) : `"${String(v).replace(/"/g, '""')}"`);
-    const rows = [["board", "title", "status", "due", "minutes", "priority", "notes"]];
-    for (const t of state.tasks) rows.push([boardById(t.boardId).name, t.title, t.status, t.due, t.minutes, t.priority, t.notes]);
+    const rows = [["board", "title", "status", "due", "minutes", "priority", "repeat", "notes"]];
+    for (const t of state.tasks) rows.push([boardById(t.boardId).name, t.title, t.status, t.due, t.minutes, t.priority, t.repeat || "", t.notes]);
     return rows.map((r) => r.map(q).join(",")).join("\n");
   }
 
@@ -391,7 +401,7 @@
       e.preventDefault();
       const d = new FormData(f), ids = new Set(state.boards.map((b) => b.id)), old = f.dataset.id && state.tasks.find((x) => x.id === f.dataset.id);
       const r = makeTask({ id: old && old.id, title: d.get("title"), notes: d.get("notes"), boardId: d.get("boardId"), status: d.get("status"), priority: d.get("priority"),
-        due: d.get("due"), minutes: d.get("minutes"), focus: d.get("focus") ? todayStr() : "", createdAt: old && old.createdAt, doneAt: old && old.doneAt }, ids);
+        due: d.get("due"), minutes: d.get("minutes"), focus: d.get("focus") ? todayStr() : "", repeat: d.get("repeat"), createdAt: old && old.createdAt, doneAt: old && old.doneAt }, ids);
       if (r.errors) { toast("⚠ " + r.errors[0]); return; }
       if (old) Object.assign(old, r.task); else state.tasks.push(r.task);
       closeSheet(); save(); render(); toast(old ? "Task updated" : "Task added");
@@ -427,7 +437,7 @@
   document.addEventListener("input", (e) => { if (e.target.id === "pickSearch") drawPick(e.target.value); });
 
   window.Boards = {
-    makeBoard, makeTask, deleteBoard, addTask, normalize: normalizeBoards, renderView, focusBlock, parsePlan, applyPlan, planFromCsv, tasksCsv, stats,
+    makeBoard, makeTask, deleteBoard, addTask, setStatus, normalize: normalizeBoards, renderView, focusBlock, parsePlan, applyPlan, planFromCsv, tasksCsv, stats,
     insightsCard() {
       const rows = state.boards.filter((b) => tasksOf(b.id).length).map((b) => {
         const s = stats(b.id);

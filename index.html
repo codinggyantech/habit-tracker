@@ -16,7 +16,10 @@
   <header class="topbar">
     <div class="topbar-inner">
       <h1 id="title">Today</h1>
-      <button class="btn-primary small" data-act="new" aria-label="New goal">+ New goal</button>
+      <div class="topbar-actions">
+        <button class="btn-primary small" data-act="new" aria-label="New goal">+ New goal</button>
+        <button id="accountBtn" class="account-btn" data-act="account" aria-label="Account">👤</button>
+      </div>
     </div>
   </header>
 
@@ -26,6 +29,7 @@
     <button data-tab="today" class="tab"><span class="ti">🏠</span><span>Today</span></button>
     <button data-tab="goals" class="tab"><span class="ti">🎯</span><span>Goals</span></button>
     <button data-tab="boards" class="tab"><span class="ti">🗂</span><span>Boards</span></button>
+    <button data-tab="friends" class="tab"><span class="ti">👥</span><span>Friends</span></button>
     <button data-tab="insights" class="tab"><span class="ti">📊</span><span>Insights</span></button>
     <button data-tab="backup" class="tab"><span class="ti">💾</span><span>Backup</span></button>
   </nav>
@@ -41,8 +45,17 @@
 
   <div id="toast" class="toast" role="status"></div>
 
+  <script src="config.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="cloud.js"></script>
+  <script src="google-auth.js"></script>
+  <script src="sheets-sync.js"></script>
+  <script src="reminders.js"></script>
+  <script src="xlsx.js"></script>
   <script src="plans/builtin-plan.js"></script>
   <script src="boards.js"></script>
   <script src="app.js"></script>
+  <script src="friends.js"></script>
+  <script src="insights-extra.js"></script>
 </body>
 </html>

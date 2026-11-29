@@ -99,3 +99,4 @@ to a folder outside Desktop/Documents, e.g. `~/habit-data/habit-data.json`.
 - The file is the single source of truth; every tool call re-reads it, so edits you make between calls are never overwritten.
 - Writes are atomic (temp file + rename) and the previous version is kept as `habit-data.json.bak`.
 - The progress maths mirrors `app.js`, and `tests/test_core.py` proves it by running the real `app.js` in Node on the same data.
+- Goal lifecycle fields (`archivedAt`, `keepCompleted`) are preserved. Completion is derived from the logs, and a completed goal auto-archives after 30 days unless `keepCompleted` is true.

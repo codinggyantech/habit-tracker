@@ -1,0 +1,159 @@
+HABIT TRACKER — FEATURES TO IMPLEMENT
+=====================================
+Generated for the current build. Status legend:
+  [DONE]    implemented and tested
+  [SETUP]   implemented, needs external configuration (Supabase / Google Sheet)
+  [TODO]    planned, not implemented yet
+  [WIP]     in progress
+
+------------------------------------------------------------
+A. SUPABASE CONFIGURATION
+------------------------------------------------------------
+[SETUP] A1. Supabase project (URL + anon key) in config.js
+[SETUP] A2. config.local.js override (gitignored) for local secrets
+[TODO]  A3. .env.example documenting all required variables
+[SETUP] A4. supabase/schema.sql applied (tables, RLS, sync RPCs)
+[TODO]  A5. supabase/schema_phase3.sql (friends, shared goals, contributions, insights RPCs)
+[TODO]  A6. Google OAuth + email magic link redirect URLs configured
+
+------------------------------------------------------------
+B. GOAL LIFECYCLE (already done)
+------------------------------------------------------------
+[DONE] B1. Active / Completed / Archived / Upcoming / Expired states
+[DONE] B2. Completed goals leave Today and Active immediately
+[DONE] B3. Auto-archive completed goals after 30 days
+[DONE] B4. Manual archive and unarchive (keepCompleted)
+[DONE] B5. Start again (fresh run, same settings, no logs)
+[DONE] B6. Archive all completed at once
+[DONE] B7. Insights include completed and archived goals
+[DONE] B8. Completed date calculated from logs
+
+------------------------------------------------------------
+C. AUTHENTICATION AND CLOUD SYNC
+------------------------------------------------------------
+[SETUP] C1. Google sign-in
+[SETUP] C2. Email magic link
+[SETUP] C3. Sign out (local copy retained)
+[SETUP] C4. Local-first sync queue with offline retry
+[SETUP] C5. Conflict prompt when both copies have data
+[SETUP] C6. Account sheet with sync status
+[TODO]  C7. Multi-device pull on sign-in (tested end-to-end)
+[TODO]  C8. Profile: display name, avatar, timezone
+
+------------------------------------------------------------
+D. DAILY GOOGLE SHEETS BACKUP
+------------------------------------------------------------
+[SETUP] D1. Apps Script daily append (00:10, backs up yesterday)
+[SETUP] D2. Tabs: Daily_Goals, Daily_Summary, Logs, Tasks, Meta
+[SETUP] D3. De-duplication by date + user + goal / id
+[SETUP] D4. Manual backfill of any date
+[TODO]  D5. Weekly .xlsx email copy
+[TODO]  D6. Retention policy (keep 30/90/365 days)
+
+------------------------------------------------------------
+E. EXCEL EXPORT
+------------------------------------------------------------
+[DONE] E1. .xlsx export: Summary, Goals, Logs, Tasks, Categories
+[DONE] E2. Dependency-free XLSX writer (xlsx.js)
+[TODO] E3. Open the .xlsx in the sheet (preview) before download
+
+------------------------------------------------------------
+F. FRIENDS AND SIDE-BY-SIDE TRACKING (Google Sheets backend)
+------------------------------------------------------------
+[DONE] F1. Friend request by email (stored in shared Google Sheet)
+[DONE] F2. Accept / decline / cancel / remove
+[DONE] F3. Invite via shared sheet link
+[DONE] F4. Friends list with shared goals
+[DONE] F5. Friends-only visibility (public = friends)
+[DONE] F6. Side-by-side view: my progress vs a friend's progress
+[TODO] F7. Cheer / clap / comment / encourage
+[TODO] F8. Activity feed
+
+------------------------------------------------------------
+G. COLLABORATIVE (SHARED) GOALS (Google Sheets backend)
+------------------------------------------------------------
+[DONE] G1. Create a shared goal (group) with target + days + start
+[DONE] G2. Invite friends to the shared goal (via shared sheet)
+[DONE] G3. Each member gets their own goal instance (target 500 each)
+[DONE] G4. Per-user contribution logging
+[DONE] G5. Combined progress view: who did what + status of each
+[DONE] G6. Combined total (sum of members)
+[TODO] G7. Member roles: owner / editor / viewer (basic owner tracking exists)
+[TODO] G8. Leave / remove member
+
+------------------------------------------------------------
+H. SHARED BOARDS
+------------------------------------------------------------
+[TODO] H1. Invite a friend to a board
+[TODO] H2. Editor role: add / edit / move / complete tasks
+[TODO] H3. Viewer role: view + comment
+[TODO] H4. Board members list and permissions
+
+------------------------------------------------------------
+I. INSIGHTS (MONTHLY / YEARLY / GLOBAL)
+------------------------------------------------------------
+[DONE] I1. Monthly summary: goals completed, logs, streaks
+[DONE] I2. Yearly summary and heatmap
+[TODO] I3. Per-goal history chart over time
+[TODO] I4. Global tracking: all users' public progress (leaderboard)
+[TODO] I5. Compare two friends side by side over a period
+[DONE] I6. Export insights to CSV / .xlsx
+
+------------------------------------------------------------
+J. BOARDS AND TASKS (already done)
+------------------------------------------------------------
+[DONE] J1. Multiple boards + Inbox
+[DONE] J2. Kanban: To do / Doing / Done
+[DONE] J3. Filters, due dates, minutes, priorities, notes
+[DONE] J4. Focus today + quick anonymous tasks
+[DONE] J5. Related habits on boards
+[DONE] J6. Board statistics
+[DONE] J7. JSON + CSV plan import (60-day master plan)
+[DONE] J8. Export tasks CSV
+
+------------------------------------------------------------
+K. MCP / AI INTEGRATION
+------------------------------------------------------------
+[DONE] K1. 11 MCP tools, atomic writes, .bak
+[DONE] K2. App/server progress parity
+[TODO] K3. MCP tools for boards and tasks
+[TODO] K4. MCP tools for friends and shared goals
+
+------------------------------------------------------------
+L. APP / PLATFORM
+------------------------------------------------------------
+[DONE] L1. Installable PWA, offline cache, dark mode
+[DONE] L2. Responsive mobile/desktop
+[DONE] L3. Bottom sheets, toasts, undo
+[DONE] L4. Manual light/dark toggle
+[DONE] L5. Goal search across active/completed/archived
+[DONE] L6. Recurring tasks (daily/weekly/monthly)
+[DONE] L7. Goal search across active/completed/archived
+[DONE] L8. Manual light/dark theme toggle
+[DONE] L9. Weekly summary card
+[DONE] L10. Badges and achievements
+[TODO] L7. Import preview and merge mode
+[TODO] L8. Browser end-to-end tests
+
+------------------------------------------------------------
+M. GOOGLE SHEETS BACKEND (no Supabase)
+------------------------------------------------------------
+[DONE] M1. Google Identity Services sign-in (google-auth.js)
+[DONE] M2. Google Sheet sync button (sheets-sync.js)
+[DONE] M3. Push goals/logs/tasks/summary to a Google Sheet
+[DONE] M4. In-app reminders + browser notifications (reminders.js)
+[DONE] M5. Manual light/dark theme toggle
+[DONE] M6. Goal search
+[DONE] M7. Recurring tasks (daily/weekly/monthly)
+[DONE] M8. Weekly summary + badges
+[DONE] M9. Friends via shared Google Sheet
+[DONE] M10. Shared goals via shared Google Sheet
+[DONE] M12. Auto-sync personal data to Google Sheet (push on save + pull on open)
+[DONE] M13. Manual sync button (already in M2)
+------------------------------------------------------------
+Phase 0 (done): Goal lifecycle.
+Phase 1 (setup): Auth + cloud sync + Supabase config.
+Phase 2 (setup): Daily Google Sheets + Excel export.
+Phase 3 (next): Friends + side-by-side + friends-only visibility.
+Phase 4 (next): Shared goals + shared boards + collaborative progress.
+Phase 5: Insights (monthly/yearly/global) + reminders + badges.

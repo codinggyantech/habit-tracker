@@ -16,6 +16,7 @@ from pathlib import Path
 from typing import Any, Optional
 
 SCHEMA_VERSION = 3
+AUTO_ARCHIVE_DAYS = 30
 TYPES = ("daily", "times", "total")
 PRIORITIES = {"high": 0, "medium": 1, "low": 2}
 VISIBILITIES = ("private", "public")
@@ -133,6 +134,9 @@ def make_goal(raw: dict, cat_ids: set, today: Optional[date] = None) -> tuple[Op
     visibility = raw.get("visibility") or raw.get("vis") or "private"
     if visibility not in VISIBILITIES:
         errors.append("visibility must be private or public")
+    archived_at = raw.get("archivedAt") or raw.get("archived_at") or ""
+    if archived_at and parse_date(archived_at) is None:
+        errors.append("archivedAt must be a valid date (YYYY-MM-DD)")
     if errors:
         return None, errors
     category = raw.get("category") or raw.get("cat") or "other"
@@ -146,6 +150,7 @@ def make_goal(raw: dict, cat_ids: set, today: Optional[date] = None) -> tuple[Op
         "target": r2(target), "unit": unit, "step": r2(step), "days": days, "start": start,
         "category": category if category in cat_ids else "other", "priority": priority,
         "visibility": visibility, "icon": str(raw.get("icon") or "🎯")[:4],
+        "archivedAt": archived_at, "keepCompleted": bool(raw.get("keepCompleted", False)),
     }, []
 
 
@@ -165,6 +170,18 @@ def make_log(raw: dict, goal_ids: set) -> tuple[Optional[dict], Optional[str]]:
 
 
 # ------------------------------------------------------------------ progress maths (mirrors goalStats in app.js)
+def completion_date_of(g: dict, by_date: dict[str, float], target: float) -> str:
+    """The first date the cumulative progress reached the target."""
+    if target <= 0:
+        return ""
+    cum = 0.0
+    for d in sorted(by_date):
+        cum += (1 if by_date[d] > 0 else 0) if g["type"] == "daily" else by_date[d]
+        if cum >= target:
+            return d
+    return ""
+
+
 def goal_stats(g: dict, logs: list[dict], today: date) -> dict:
     by_date: dict[str, float] = {}
     total = 0.0
@@ -175,6 +192,8 @@ def goal_stats(g: dict, logs: list[dict], today: date) -> dict:
     days = g["days"]
     target = float(days if g["type"] == "daily" else g["target"])
     done = float(sum(1 for v in by_date.values() if v > 0)) if g["type"] == "daily" else total
+    completed = done >= target
+    completed_at = completion_date_of(g, by_date, target) if completed else ""
     start = date.fromisoformat(g["start"])
     end = start + timedelta(days=days - 1)
     started, ended = today >= start, today > end
@@ -184,7 +203,7 @@ def goal_stats(g: dict, logs: list[dict], today: date) -> dict:
     delta = done - target * elapsed / days
     remaining = max(0.0, target - done)
     need = remaining / days_left if days_left > 0 else remaining
-    if done >= target:
+    if completed:
         status, text = "done", "Completed"
     elif not started:
         status, text = "idle", f"Starts in {(start - today).days}d"
@@ -200,7 +219,7 @@ def goal_stats(g: dict, logs: list[dict], today: date) -> dict:
         "done": r2(done), "target": r2(target), "percent": round(pct * 1000) / 10, "status": status,
         "statusText": text, "remaining": r2(remaining), "needPerDay": r2(need), "daysLeft": days_left,
         "end": end.isoformat(), "streak": streak_of(by_date, today), "todayAmount": r2(by_date.get(today.isoformat(), 0)),
-        "active": started and not ended,
+        "completed": completed, "completedAt": completed_at, "active": started and not ended and not completed,
     }
 
 
@@ -213,6 +232,23 @@ def streak_of(by_date: dict, today: date) -> int:
         n += 1
         d -= timedelta(days=1)
     return n
+
+
+def lifecycle_of(g: dict, s: dict, today: date) -> str:
+    """archived > completed > upcoming > expired > active, mirroring app.js."""
+    if g.get("archivedAt"):
+        return "archived"
+    if s.get("completed"):
+        completed_at = parse_date(s.get("completedAt"))
+        if not g.get("keepCompleted") and completed_at and (today - completed_at).days >= AUTO_ARCHIVE_DAYS:
+            return "archived"
+        return "completed"
+    start = date.fromisoformat(g["start"])
+    if today < start:
+        return "upcoming"
+    if today > start + timedelta(days=g["days"] - 1):
+        return "expired"
+    return "active"
 
 
 # ------------------------------------------------------------------ the store (one JSON file)
@@ -268,7 +304,7 @@ class Store:
 
     def _summary(self, g: dict, logs: list[dict]) -> dict:
         s = goal_stats(g, logs, self.today)
-        return {k: s[k] for k in ("done", "target", "percent", "status", "remaining", "needPerDay", "daysLeft", "streak", "todayAmount")}
+        return {k: s[k] for k in ("done", "target", "percent", "status", "completed", "completedAt", "remaining", "needPerDay", "daysLeft", "streak", "todayAmount")}
 
     # ---------------------------------------------------------- lookups
     def find_goal(self, store: dict, ref: str) -> dict:
@@ -303,6 +339,9 @@ class Store:
             "percent": s["percent"], "status": s["status"], "statusText": s["statusText"],
             "remaining": s["remaining"], "needPerDay": s["needPerDay"], "daysLeft": s["daysLeft"],
             "streak": s["streak"], "todayAmount": s["todayAmount"], "active": s["active"],
+            "completed": s["completed"], "completedAt": s["completedAt"],
+            "archivedAt": g.get("archivedAt", ""), "keepCompleted": bool(g.get("keepCompleted")),
+            "lifecycle": lifecycle_of(g, s, self.today),
             "quickAddAmount": g["step"] if g["type"] == "total" else 1,
         }
 
