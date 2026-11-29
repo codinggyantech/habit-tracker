@@ -1,11 +1,13 @@
 # Habit Tracker
 
 A mobile-friendly habit, goal, and task tracker. It works fully offline in the
-browser, and can optionally sync to the cloud when you sign in.
+browser, and can optionally sync to **one Google Sheet** when you sign in.
 
 - **Guest mode** — no account needed; data stays in `localStorage`.
-- **Cloud mode** — Google sign-in or email magic link; syncs to Supabase.
-- **Backups** — JSON, Excel `.xlsx`, CSV, and an automatic daily Google Sheets append.
+- **Connected mode** — Google sign-in + one sheet for your goals, logs, tasks,
+  friends and shared goals. Automatic, pull-on-open and manual sync.
+- **Backups** — JSON, Excel `.xlsx`, CSV, plus the same Google Sheet as a live copy.
+- **No server and no Supabase required.**
 
 ## Files
 
@@ -15,11 +17,15 @@ browser, and can optionally sync to the cloud when you sign in.
 | `style.css` | Styles, light/dark themes, responsive layout |
 | `app.js` | Goals, logging, stats, charts, insights, backup, forms |
 | `boards.js` | Boards, tasks, Inbox, focus, plan import/export |
-| `cloud.js` | Supabase auth and sync queue (optional) |
-| `config.js` | Supabase URL + anon key (empty = local-only) |
+| `google-auth.js` | Google sign-in (Identity Services), no secret needed |
+| `sheets-sync.js` | One-sheet sync: auto push, pull on open, manual button |
+| `friends.js` | Friends, shared goals and contributions in the same sheet |
+| `reminders.js` | In-app reminders and browser notifications |
+| `config.js` | Client ID + Sheet ID injected at deploy time (empty = local-only) |
+| `cloud.js` | Optional Supabase sync (not needed for Sheets mode) |
 | `xlsx.js` | Dependency-free `.xlsx` writer |
-| `supabase/schema.sql` | Tables, Row Level Security, sync functions |
-| `backup/apps-script/` | Daily Google Sheets backup script |
+| `backup/apps-script/` | Optional legacy daily append (Supabase-based) |
+| `.github/workflows/deploy.yml` | GitHub Pages deploy + secrets injection |
 | `sw.js`, `manifest.webmanifest`, `icon.svg` | Installable PWA |
 
 ## Goal types
@@ -59,29 +65,40 @@ to move a goal back to Completed.
   (see `docs/plan-format.md`).
 - Each board can show its **related habits** from a category.
 
-## Accounts and cloud sync
+## One account, one sheet, everyone together
 
-1. Create a Supabase project.
-2. Run `supabase/schema.sql` in the SQL editor.
-3. Enable Google and/or email magic link in Authentication.
-4. Put the project URL and anon key in `config.js`.
-5. Serve the app over http(s) and sign in with the 👤 button.
+1. Create a Google Sheet with the account that should own everything.
+2. Create a Google OAuth Client ID (Sheets API enabled) and allow your deployed
+   URL as a JavaScript origin. The Client ID is public — there is no secret.
+3. Set `GOOGLE_CLIENT_ID` and `GOOGLE_SHEET_ID` as GitHub Secrets/Variables, or
+   paste the Sheet ID into **Backup → Google Sheet sync** on each device.
+4. Sign in with 👤 → **Sign in with Google**.
+5. Share the sheet with your friends as **Editors**. They sign in with their own
+   Google account, use the same Sheet ID, and see the same data.
 
-Full walkthrough: `docs/cloud.md`.
+The single sheet has tabs for `Goals`, `Logs`, `Tasks`, `Summary`, `Friends`,
+`SharedGoals`, `Members` and `Contributions`. In the Friends tab you can add
+friends by email, create shared goals, log each member's contribution and see
+side-by-side + combined progress.
 
-- Guest mode keeps working with no config.
-- Every change is saved locally first, then pushed to Supabase after a short delay.
-- If both this device and the cloud have data, the app asks which copy to keep.
-- Signing out keeps the local copy.
+- **Automatic**: every change pushes to the sheet after ~1.5 seconds.
+- **On open**: the app pulls the latest sheet data if nothing is unsynced locally.
+- **Manual**: Backup → Google Sheet sync → **Sync now**.
+- Guest mode still works with no config; signing out keeps the local copy.
+
+Full setup, sharing and privacy notes: `docs/sync.md`. Supabase is optional and
+not used by this flow (`docs/cloud.md`).
 
 ## Backup and recovery
 
 - **Backup → Export backup (JSON)** — full data file.
 - **Backup → Export Excel (.xlsx)** — Summary, Goals, Logs, Tasks, Categories.
 - **Backup → Export logs / tasks (CSV)**.
-- **Daily Google Sheets append** — `backup/apps-script/` runs on Google's servers
-  at about 00:10, backs up yesterday, and appends rows to `Daily_Goals`,
-  `Daily_Summary`, `Logs`, `Tasks`, and `Meta`. Re-running a day is safe.
+- **Live sheet copy** — with Google sign-in + Sheet ID, the same sheet above is
+  kept up to date automatically. This is the recommended backup.
+- **Daily Google Sheets append (optional, legacy)** — `backup/apps-script/`
+  still uses Supabase; it runs at about 00:10 and appends daily snapshots. Not
+  needed for the one-sheet flow.
 
 Details and recovery playbook: `docs/backup.md`.
 
@@ -104,27 +121,27 @@ Then open <http://localhost:8000>.
 
 ## Put it on GitHub Pages (free)
 
-1. Create a GitHub repo and upload all files in this folder to the root.
-2. Repo → Settings → Pages → Source: "Deploy from a branch" → `main` → `/ (root)`.
-3. After a minute the site is at `https://YOUR_USER.github.io/habit-tracker/`.
-4. On your phone, open the link and "Add to Home Screen".
+1. Push this folder to the repo root (`main` or `deployment`).
+2. Repo → Settings → Pages → Source: **GitHub Actions**.
+3. Add `GOOGLE_CLIENT_ID` and `GOOGLE_SHEET_ID` under Settings → Secrets and
+   variables → Actions (Supabase secrets are optional).
+4. Push again or run **Actions → Deploy Habit Tracker to GitHub Pages → Run workflow**.
+5. Site: `https://YOUR_USER.github.io/habit-tracker/`. On your phone, use
+   **Add to Home Screen** to install it.
 
-Add the GitHub Pages URL to Supabase **Authentication → URL Configuration** so
-sign-in redirects work.
+The workflow injects the config at build time. No keys are committed to git.
 
 ## Good to know
 
 - Guest data is per browser/device. Export before moving devices.
-- Clearing browser data deletes the local copy; cloud sync or a backup prevents loss.
-- The public/private toggle is stored now; **friends and shared boards** are the
-  next phases.
-- The daily Sheets job needs Supabase and the Apps Script setup; the browser alone
-  cannot guarantee a midnight run.
+- Clearing browser data deletes the local copy; the sheet sync or a backup prevents loss.
+- Sharing the sheet with friends gives them Editor access to **all** tabs,
+  including your personal ones. See `docs/sync.md` for the privacy trade-off.
+- Reminders work while the app is open; true background push needs a server.
 
 ## Roadmap
 
-- **Phase 3** — friends, invite links, side-by-side goals, friends-only visibility.
-- **Phase 4** — shared boards with editor access, collaborative goals.
-- **Phase 5** — reminders, weekly summaries, badges, challenges.
+- Friends/comments, an activity feed and member roles on shared goals.
+- Import preview/merge, browser end-to-end tests, MCP tools for boards/friends.
 
-See `FEATURE-ROADMAP.md` for the full plan and `FEATURES.md` for what is built.
+See `FEATURES.md` for what is built and `FEATURE-ROADMAP.md` for the plan.

@@ -7,9 +7,13 @@
  *   <script src="config.local.js"></script>
  *
  *   cp config.local.example.js config.local.js
+ *
+ * GOOGLE_CLIENT_ID and GOOGLE_SHEET_ID are enough for Google Sheets mode.
+ * The Sheet ID is the single sheet shared with your friends (Editor access).
  */
 window.HABIT_CONFIG = {
-  SUPABASE_URL: "https://YOUR-PROJECT-REF.supabase.co",
-  SUPABASE_ANON_KEY: "eyJhbGciOi...",
+  GOOGLE_CLIENT_ID: "1234567890-abcdefghijklmnop.apps.googleusercontent.com",
+  GOOGLE_SHEET_ID: "1AbCdEfGhIjKlMnOpQrStUvWxYz0123456789",
+  SUPABASE_URL: "",
+  SUPABASE_ANON_KEY: "",
 };
-

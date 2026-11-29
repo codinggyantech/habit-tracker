@@ -132,8 +132,8 @@ L. APP / PLATFORM
 [DONE] L8. Manual light/dark theme toggle
 [DONE] L9. Weekly summary card
 [DONE] L10. Badges and achievements
-[TODO] L7. Import preview and merge mode
-[TODO] L8. Browser end-to-end tests
+[TODO] L11. Import preview and merge mode
+[TODO] L12. Browser end-to-end tests
 
 ------------------------------------------------------------
 M. GOOGLE SHEETS BACKEND (no Supabase)
@@ -148,12 +148,28 @@ M. GOOGLE SHEETS BACKEND (no Supabase)
 [DONE] M8. Weekly summary + badges
 [DONE] M9. Friends via shared Google Sheet
 [DONE] M10. Shared goals via shared Google Sheet
+[DONE] M11. Invite friends by sharing the sheet link
 [DONE] M12. Auto-sync personal data to Google Sheet (push on save + pull on open)
 [DONE] M13. Manual sync button (already in M2)
+[DONE] M14. Account + active sheet shown in Friends tab
+
+------------------------------------------------------------
+N. ONE-SHEET DEPLOYMENT (no secrets committed)
+------------------------------------------------------------
+[DONE] N1. config.js holds GOOGLE_CLIENT_ID + GOOGLE_SHEET_ID (empty = local-only)
+[DONE] N2. SheetsSync uses the configured sheet ID as a default (device can override)
+[DONE] N3. deploy.yml injects client ID + sheet ID from GitHub Secrets/Variables
+[SETUP] N4. Set GOOGLE_CLIENT_ID and GOOGLE_SHEET_ID in GitHub repo settings
+[SETUP] N5. Share the sheet with friends as Editors (docs/sync.md)
+[DONE] N6. GitHub Actions CI: JS + Python tests on PR/push
+[DONE] N7. Pull request template with checklist
+[DONE] N8. docs/sync.md: account, sheet, OAuth, sharing and privacy notes
+[DONE] N9. README updated for Sheets-only connected mode
+
 ------------------------------------------------------------
 Phase 0 (done): Goal lifecycle.
-Phase 1 (setup): Auth + cloud sync + Supabase config.
-Phase 2 (setup): Daily Google Sheets + Excel export.
-Phase 3 (next): Friends + side-by-side + friends-only visibility.
-Phase 4 (next): Shared goals + shared boards + collaborative progress.
-Phase 5: Insights (monthly/yearly/global) + reminders + badges.
+Phase 1 (done): Google sign-in + one-sheet sync + GitHub Pages deploy.
+Phase 2 (done): Excel export + insights + reminders + boards/tasks.
+Phase 3 (done): Friends + side-by-side + invite link.
+Phase 4 (done): Shared goals + contributions + combined progress.
+Phase 5 (next): comments/activity feed, roles, shared boards.

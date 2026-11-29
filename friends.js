@@ -288,36 +288,39 @@
   }
 
   function renderFriends() {
+    // One sheet is used for everything: personal sync tabs + Friends,
+    // SharedGoals, Members and Contributions. Show which account and sheet are
+    // in use so it is always clear where everyone's data is going.
+    const sheetLink = configured() ? "https://docs.google.com/spreadsheets/d/" + sheetId() : "";
+    const accountCard = `<div class="card">
+      <h3 class="h">Your account &amp; one shared sheet</h3>
+      <div class="cloud-account"><div class="avatar">${esc((name() || "?").charAt(0).toUpperCase())}</div><div><b>${esc(name() || (signedIn() ? "Signed in" : "Not signed in"))}</b><div class="hint">${esc(email() || "Sign in with Google to see your account")}</div></div></div>
+      <p class="hint">All tabs live in the same sheet: <code>${esc(sheetId() || "not set")}</code></p>
+      <p class="hint">Goals, Logs, Tasks, Summary, Friends, SharedGoals, Members and Contributions. Anyone you share the sheet with can see and edit every tab.</p>
+      ${configured() ? `<div class="btn-row">${sheetLink ? `<a class="btn-ghost small" href="${esc(sheetLink)}" target="_blank" rel="noopener">Open sheet</a>` : ""}
+        <button class="btn-ghost small" data-friends-act="invite">Copy invite link</button>
+        <button class="btn-ghost small" data-friends-act="refresh">Refresh</button></div>` : ""}
+    </div>`;
+
     if (!signedIn()) {
-      return `<div class="card empty"><div class="big">👥</div><h2>Sign in with Google</h2>
-        <p>Friends and shared goals use a shared Google Sheet. Sign in with Google to start.</p>
+      return accountCard + `<div class="card empty"><div class="big">👥</div><h2>Sign in with Google</h2>
+        <p>Sign in with the Google account that owns (or can edit) the shared sheet.</p>
         <div class="btn-row"><button class="btn-primary" data-act="g-signin">Sign in with Google</button></div></div>`;
     }
     if (!configured()) {
-      return `<div class="card empty"><div class="big">👥</div><h2>Set up a shared Google Sheet</h2>
-        <p>Friends and shared goals live in a Google Sheet you own and share with friends.</p>
-        <ol class="steps"><li>Create a Google Sheet.</li><li>Share it with your friends (Editor access).</li><li>Paste the Sheet ID in <b>Backup → Google Sheet sync</b>.</li><li>Come back here and tap <b>Refresh</b>.</li></ol>
+      return accountCard + `<div class="card empty"><div class="big">👥</div><h2>Set up the shared Google Sheet</h2>
+        <p>Your goals, logs, tasks, friends and shared goals all live in one sheet you control.</p>
+        <ol class="steps"><li>Create a Google Sheet with your Google account.</li><li>Share it with your friends (Editor access).</li><li>Paste the Sheet ID in <b>Backup → Google Sheet sync</b> (or set it as a deploy secret).</li><li>Come back here and tap <b>Refresh</b>.</li></ol>
         <div class="btn-row"><button class="btn-primary" data-act="sync-now">Open sync settings</button></div></div>`;
     }
 
     const me = myEmail();
     const friends = activeFriends();
-
-    const sheetLink = configured() ? "https://docs.google.com/spreadsheets/d/" + sheetId() : "";
-    const accountCard = `<div class="card">
-      <h3 class="h">Your account &amp; sheet</h3>
-      <div class="cloud-account"><div class="avatar">${esc((name() || "?").charAt(0).toUpperCase())}</div><div><b>${esc(name() || "Signed in")}</b><div class="hint">${esc(email())}</div></div></div>
-      ${configured()
-        ? `<p class="hint">Shared sheet: <code>${esc(sheetId())}</code></p>
-           <div class="btn-row">${sheetLink ? `<a class="btn-ghost small" href="${esc(sheetLink)}" target="_blank" rel="noopener">Open sheet</a>` : ""}
-           <button class="btn-ghost small" data-friends-act="refresh">Refresh</button></div>`
-        : `<p class="hint">No sheet set yet. Set one in Backup → Google Sheet sync.</p>`}
-    </div>`;
     const incoming = pendingIncoming();
     const outgoing = pendingOutgoing();
     const shared = _groups;
 
-    let html = "";
+    let html = accountCard;
 
     // Incoming requests
     if (incoming.length) {

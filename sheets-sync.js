@@ -69,14 +69,25 @@
   }
 
   // ---------------------------------------------------------------- sheet id
+  // The sheet ID can come from a saved choice in the app, or from
+  // config.js (injected from GitHub Secrets at deploy time). One sheet is used
+  // for personal tabs (Goals/Logs/Tasks/Summary) and social tabs (Friends,
+  // SharedGoals, Members, Contributions).
+  function configSheetId() {
+    try {
+      const cfg = (typeof window !== "undefined" && (window.HABIT_CONFIG || window.HABIT)) || {};
+      return String(cfg.GOOGLE_SHEET_ID || cfg.SHEET_ID || cfg.googleSheetId || "").trim();
+    } catch (e) { return ""; }
+  }
+
   function init() {
-    sheetId = String(lsGet(SHEET_ID_KEY) || "").trim();
+    sheetId = String(lsGet(SHEET_ID_KEY) || "").trim() || configSheetId();
     lastSync = String(lsGet(LAST_SYNC_KEY) || "").trim();
     lastError = String(lsGet(LAST_ERROR_KEY) || "").trim();
   }
 
   function getSheetId() {
-    if (!sheetId) sheetId = String(lsGet(SHEET_ID_KEY) || "").trim();
+    if (!sheetId) sheetId = String(lsGet(SHEET_ID_KEY) || "").trim() || configSheetId();
     return sheetId;
   }
 
@@ -89,10 +100,11 @@
   }
 
   function getState() {
-    if (!sheetId) sheetId = String(lsGet(SHEET_ID_KEY) || "").trim();
+    if (!sheetId) sheetId = String(lsGet(SHEET_ID_KEY) || "").trim() || configSheetId();
     if (!lastSync) lastSync = String(lsGet(LAST_SYNC_KEY) || "").trim();
     return {
       sheetId: sheetId,
+      sheetSource: lsGet(SHEET_ID_KEY) ? "saved" : (configSheetId() ? "deploy" : ""),
       syncing: !!syncing,
       lastSync: lastSync,
       lastError: lastError,
@@ -403,9 +415,11 @@
     const lastSyncText = st.lastSync ? (function () { try { return new Date(st.lastSync).toLocaleString(); } catch (e) { return st.lastSync; } })() : "not yet";
     let html = "";
     html += '<div class="card">';
-    html += '<h3 class="h">Google Sheet sync</h3>';
-    html += '<p class="hint">Push this device\'s goals, logs, tasks and summary to a Google Sheet you own.</p>';
+    html += '<h3 class="h">One Google Sheet for everything</h3>';
+    html += '<p class="hint">Goals, Logs, Tasks and Summary are pushed from this device. Friends, SharedGoals, Members and Contributions live in the same sheet. Everyone you share it with edits the same tabs.</p>';
     html += '<label class="f">Sheet ID<input id="sheetIdInput" type="text" value="' + esc(st.sheetId) + '" placeholder="Paste Google Sheet ID"></label>';
+    if (st.sheetSource === "deploy") html += '<p class="hint">Using the Sheet ID set in deployment config. Saving a different ID here overrides it on this device.</p>';
+    if (st.sheetSource === "saved") html += '<p class="hint">Using the Sheet ID saved on this device.</p>';
     html += '<div class="btn-row">';
     html += '<button class="btn-primary small" data-sheets-act="setsheet">Save ID</button>';
     html += '<button class="btn-ghost small" data-sheets-act="sync">Sync now</button>';

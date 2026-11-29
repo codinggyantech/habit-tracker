@@ -1,17 +1,20 @@
-/* Cloud configuration (Supabase).
+/* Runtime configuration. Empty values keep the app local-only.
  *
- * Leave both values empty to keep the app completely local: guest mode still
- * works, and the Account button explains how to turn cloud sync on.
+ * At deploy time, .github/workflows/deploy.yml rewrites this file from GitHub
+ * Secrets/Variables, so real values are never committed. Locally you can edit
+ * this file directly or use config.local.js (gitignored).
  *
- * Find these in your Supabase project:
- *   Project Settings -> API -> Project URL
- *   Project Settings -> API -> Project API keys -> anon public
- *
- * The anon key is safe to ship in a web app. Row Level Security in
- * supabase/schema.sql is what protects each user's data. Never put the
- * service_role key in this file.
+ * GOOGLE_CLIENT_ID — OAuth Client ID from Google Cloud Console. Public by
+ *   design (safe in a browser); add the deployed URL as an authorised origin.
+ * GOOGLE_SHEET_ID — the ONE sheet used for everything: Goals, Logs, Tasks,
+ *   Summary, Friends, SharedGoals, Members and Contributions. The owner shares
+ *   this sheet with friends as Editors.
+ * SUPABASE_URL / SUPABASE_ANON_KEY — optional; leave empty for Sheets-only mode.
+ *   Never put a service_role key here.
  */
 window.HABIT_CONFIG = {
+  GOOGLE_CLIENT_ID: "",
+  GOOGLE_SHEET_ID: "",
   SUPABASE_URL: "",
   SUPABASE_ANON_KEY: "",
 };

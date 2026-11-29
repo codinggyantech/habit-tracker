@@ -124,4 +124,40 @@ entries:
     files: []
     notes: "Updated features.txt and agent_log.yaml. SW cache v5."
 
+  - timestamp: "2026-11-29T01:00:00Z"
+    agent: coordinator
+    action: "Added GitHub Actions CI workflow, PR template, and deployment branch workflow; pushed main + deployment"
+    files:
+      - .github/workflows/ci.yml
+      - .github/workflows/deploy.yml
+      - .github/PULL_REQUEST_TEMPLATE.md
+    notes: "PR approval flow: tests run on PR/push to main or deployment; deploy workflow no longer requires Supabase secrets."
+
+  - timestamp: "2026-11-29T01:10:00Z"
+    agent: coordinator
+    action: "Finished account/sheet card in Friends tab: it was defined but never rendered; now shows signed-in account, the one sheet ID, tabs used, invite and refresh actions"
+    files:
+      - friends.js
+    notes: "Also shows a clear sign-in/setup prompt above the empty states."
+
+  - timestamp: "2026-11-29T01:15:00Z"
+    agent: coordinator
+    action: "Unified all sync onto one Google Sheet and wired client ID + sheet ID from deploy secrets/variables"
+    files:
+      - config.js
+      - config.local.example.js
+      - sheets-sync.js
+      - .github/workflows/deploy.yml
+    notes: "SheetsSync reads HABIT_CONFIG.GOOGLE_SHEET_ID as a default (device override still wins). Both personal and social tabs use SheetsSync.getSheetId()."
+
+  - timestamp: "2026-11-29T01:20:00Z"
+    agent: coordinator
+    action: "Documented the single-sheet account/sharing model and refreshed README, features.txt and service worker cache"
+    files:
+      - docs/sync.md
+      - README.md
+      - features.txt
+      - sw.js
+    notes: "docs/sync.md covers OAuth client, GitHub secrets, sharing with friends as Editors, tab list and privacy trade-off. SW cache bumped to v6."
+
 
