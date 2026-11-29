@@ -16,8 +16,16 @@
   "use strict";
 
   const SHEET_TABS = ["Friends", "SharedGoals", "Members", "Contributions"];
+  const HEADERS = {
+    Friends: ["requester_email", "addressee_email", "status", "created_at", "requester_id", "addressee_id"],
+    SharedGoals: ["group_id", "name", "type", "target", "unit", "days", "start", "owner_email", "created_at", "owner_id"],
+    Members: ["group_id", "user_email", "role", "joined_at", "user_id"],
+    Contributions: ["group_id", "user_email", "date", "amount", "ts", "user_id"],
+  };
 
   function email() { return (window.GoogleAuth && GoogleAuth.state) ? (GoogleAuth.state().email || "") : ""; }
+  function myId() { return (window.Users && Users.me) ? (Users.me().id || "") : ""; }
+  function idFor(mail) { return (window.Users && Users.idFor) ? Users.idFor(mail) : ""; }
   function name() { return (window.GoogleAuth && GoogleAuth.state) ? (GoogleAuth.state().name || "") : ""; }
   function signedIn() { return !!(window.GoogleAuth && GoogleAuth.state && GoogleAuth.state().signedIn); }
   function configured() { return !!(window.SheetsSync && SheetsSync.state && SheetsSync.state().sheetId); }
@@ -71,13 +79,10 @@
       headers: { Authorization: "Bearer " + t, "Content-Type": "application/json" },
       body: JSON.stringify({ requests: requests }),
     });
-    // Write header rows.
+    // Write header rows. Extra user_id columns are appended so existing sheets
+    // keep working; old rows simply have empty IDs and fall back to email.
     for (const tab of missing) {
-      const headers = tab === "Friends" ? ["requester_email", "addressee_email", "status", "created_at"]
-        : tab === "SharedGoals" ? ["group_id", "name", "type", "target", "unit", "days", "start", "owner_email", "created_at"]
-        : tab === "Members" ? ["group_id", "user_email", "role", "joined_at"]
-        : ["group_id", "user_email", "date", "amount", "ts"];
-      await sheetsAppend(tab, [headers]);
+      await sheetsAppend(tab, [HEADERS[tab]]);
     }
   }
 
@@ -103,6 +108,7 @@
     _loading = true;
     _error = "";
     try {
+      if (window.Users && window.Users.ensure) await window.Users.ensure();
       await ensureTabs();
       const [f, g, m, c] = await Promise.all([
         sheetsGet("Friends"), sheetsGet("SharedGoals"), sheetsGet("Members"), sheetsGet("Contributions"),
@@ -145,7 +151,7 @@
         (f.requester_email.toLowerCase() === fe && f.addressee_email.toLowerCase() === me))) {
       toast("Already friends or request pending"); return;
     }
-    const ok = await sheetsAppend("Friends", [[me, fe, "pending", new Date().toISOString()]]);
+    const ok = await sheetsAppend("Friends", [[me, fe, "pending", new Date().toISOString(), myId(), idFor(fe)]]);
     if (ok) { toast("Friend request sent"); await refresh(); }
     else toast("Could not send request");
   }
@@ -155,7 +161,7 @@
     // leave the pending row. We handle duplicates by preferring accepted.
     const me = myEmail();
     const re = String(requesterEmail || "").trim().toLowerCase();
-    const ok = await sheetsAppend("Friends", [[re, me, "accepted", new Date().toISOString()]]);
+    const ok = await sheetsAppend("Friends", [[re, me, "accepted", new Date().toISOString(), idFor(re), myId()]]);
     if (ok) { toast("Friend added"); await refresh(); }
     else toast("Could not accept");
   }
@@ -164,7 +170,7 @@
     // Append a "removed" marker row; readers filter it out.
     const me = myEmail();
     const fe = String(friendEmail || "").trim().toLowerCase();
-    const ok = await sheetsAppend("Friends", [[me, fe, "removed", new Date().toISOString()]]);
+    const ok = await sheetsAppend("Friends", [[me, fe, "removed", new Date().toISOString(), myId(), idFor(fe)]]);
     if (ok) { toast("Friend removed"); await refresh(); }
     else toast("Could not remove");
   }
@@ -212,8 +218,8 @@
     const me = myEmail();
     const groupId = "g-" + Math.random().toString(36).slice(2, 10) + Date.now().toString(36);
     const now = new Date().toISOString();
-    const ok1 = await sheetsAppend("SharedGoals", [[groupId, payload.name, payload.type, payload.target, payload.unit || "", payload.days, payload.start, me, now]]);
-    const ok2 = await sheetsAppend("Members", [[groupId, me, "owner", now]]);
+    const ok1 = await sheetsAppend("SharedGoals", [[groupId, payload.name, payload.type, payload.target, payload.unit || "", payload.days, payload.start, me, now, myId()]]);
+    const ok2 = await sheetsAppend("Members", [[groupId, me, "owner", now, myId()]]);
     if (ok1 && ok2) {
       // create local goal instance linked to group
       const g = (window.makeGoal ? makeGoal({ ...payload, group_id: groupId, vis: "public" }, CATEGORIES).goal : null);
@@ -234,7 +240,7 @@
       toast("Already a member"); return;
     }
     const now = new Date().toISOString();
-    const ok = await sheetsAppend("Members", [[groupId, me, "editor", now]]);
+    const ok = await sheetsAppend("Members", [[groupId, me, "editor", now, myId()]]);
     if (ok) {
       const g = (window.makeGoal ? makeGoal({
         name: group.name, type: group.type, target: Number(group.target), unit: group.unit,
@@ -248,7 +254,7 @@
 
   async function logContribution(groupId, amount) {
     const me = myEmail();
-    const ok = await sheetsAppend("Contributions", [[groupId, me, todayStr(), amount, Date.now()]]);
+    const ok = await sheetsAppend("Contributions", [[groupId, me, todayStr(), amount, Date.now(), myId()]]);
     if (ok) { toast("Contribution logged"); await refresh(); }
     else toast("Could not log contribution");
   }
@@ -296,7 +302,8 @@
       <h3 class="h">Your account &amp; one shared sheet</h3>
       <div class="cloud-account"><div class="avatar">${esc((name() || "?").charAt(0).toUpperCase())}</div><div><b>${esc(name() || (signedIn() ? "Signed in" : "Not signed in"))}</b><div class="hint">${esc(email() || "Sign in with Google to see your account")}</div></div></div>
       <p class="hint">All tabs live in the same sheet: <code>${esc(sheetId() || "not set")}</code></p>
-      <p class="hint">Goals, Logs, Tasks, Summary, Friends, SharedGoals, Members and Contributions. Anyone you share the sheet with can see and edit every tab.</p>
+      <p class="hint">Your user ID: <code>${esc(myId() || "not registered yet")}</code> — stored in the <b>Users</b> tab. Your personal tabs are <code>Goals_${esc(myId() || "uid")}</code>, <code>Logs_${esc(myId() || "uid")}</code>, <code>Tasks_${esc(myId() || "uid")}</code> and <code>Summary_${esc(myId() || "uid")}</code>.</p>
+      <p class="hint">Friends, SharedGoals, Members and Contributions are shared by group ID. Anyone you give Editor access can see and edit all tabs.</p>
       ${configured() ? `<div class="btn-row">${sheetLink ? `<a class="btn-ghost small" href="${esc(sheetLink)}" target="_blank" rel="noopener">Open sheet</a>` : ""}
         <button class="btn-ghost small" data-friends-act="invite">Copy invite link</button>
         <button class="btn-ghost small" data-friends-act="refresh">Refresh</button></div>` : ""}
@@ -426,12 +433,12 @@
         // append a removed marker
         const me = myEmail();
         const other = String(emailVal || "").toLowerCase();
-        await sheetsAppend("Friends", [[me, other, "removed", new Date().toISOString()]]);
+        await sheetsAppend("Friends", [[me, other, "removed", new Date().toISOString(), myId(), idFor(other)]]);
         toast("Removed"); await refresh();
       } else if (act === "remove") {
         const me = myEmail();
         const other = String(emailVal || "").toLowerCase();
-        await sheetsAppend("Friends", [[me, other, "removed", new Date().toISOString()]]);
+        await sheetsAppend("Friends", [[me, other, "removed", new Date().toISOString(), myId(), idFor(other)]]);
         toast("Friend removed"); await refresh();
       } else if (act === "view") {
         const fe = emailVal;

@@ -18,6 +18,7 @@ browser, and can optionally sync to **one Google Sheet** when you sign in.
 | `app.js` | Goals, logging, stats, charts, insights, backup, forms |
 | `boards.js` | Boards, tasks, Inbox, focus, plan import/export |
 | `google-auth.js` | Google sign-in (Identity Services), no secret needed |
+| `users.js` | `Users` tab registry (email → user ID) and per-person tab names |
 | `sheets-sync.js` | One-sheet sync: auto push, pull on open, manual button |
 | `friends.js` | Friends, shared goals and contributions in the same sheet |
 | `reminders.js` | In-app reminders and browser notifications |
@@ -76,10 +77,12 @@ to move a goal back to Completed.
 5. Share the sheet with your friends as **Editors**. They sign in with their own
    Google account, use the same Sheet ID, and see the same data.
 
-The single sheet has tabs for `Goals`, `Logs`, `Tasks`, `Summary`, `Friends`,
-`SharedGoals`, `Members` and `Contributions`. In the Friends tab you can add
-friends by email, create shared goals, log each member's contribution and see
-side-by-side + combined progress.
+The sheet has a `Users` tab (one row per Google account with a stable user ID),
+personal tabs per user (`Goals_u…`, `Logs_u…`, `Tasks_u…`, `Summary_u…`), and
+shared tabs (`Friends`, `SharedGoals`, `Members`, `Contributions`). Shared goals
+have a `group_id`; each contribution records the group ID and the member's user
+ID, so everyone sees who did what and the combined total. In the Friends tab you
+can add friends by email, create shared goals and see side-by-side progress.
 
 - **Automatic**: every change pushes to the sheet after ~1.5 seconds.
 - **On open**: the app pulls the latest sheet data if nothing is unsynced locally.
@@ -91,9 +94,16 @@ not used by this flow (`docs/cloud.md`).
 
 ## Backup and recovery
 
-- **Backup → Export backup (JSON)** — full data file.
-- **Backup → Export Excel (.xlsx)** — Summary, Goals, Logs, Tasks, Categories.
-- **Backup → Export logs / tasks (CSV)**.
+- **Backup → Export backup (JSON)** — full v3 restore file (goals, logs,
+  categories, settings, boards, tasks).
+- **Backup → Export Excel (.xlsx)** — Summary, Goals, Logs, Tasks, Categories
+  (a readable report, not a restore file).
+- **Backup → Export logs / tasks (CSV)** — flat tables.
+- **Backup → Import backup** — validates a JSON file, skips bad rows with
+  warnings, then **replaces** local data after confirmation (no merge). The
+  next sync pushes the restored data to your personal tabs.
+- **Boards → Import plan** — adds boards/tasks from JSON or CSV
+  (`docs/plan-format.md`).
 - **Live sheet copy** — with Google sign-in + Sheet ID, the same sheet above is
   kept up to date automatically. This is the recommended backup.
 - **Daily Google Sheets append (optional, legacy)** — `backup/apps-script/`

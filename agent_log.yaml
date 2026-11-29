@@ -160,4 +160,37 @@ entries:
       - sw.js
     notes: "docs/sync.md covers OAuth client, GitHub secrets, sharing with friends as Editors, tab list and privacy trade-off. SW cache bumped to v6."
 
+  - timestamp: "2026-11-29T01:35:00Z"
+    agent: coordinator
+    action: "Added users.js: Users tab registry (email -> stable user ID) and personalTab() naming so each Google account gets its own Goals_u.../Logs_u.../Tasks_u.../Summary_u... tabs"
+    files:
+      - users.js
+      - index.html
+      - app.js
+    notes: "Users.init() runs after GoogleAuth.init() and before SheetsSync.init(); onAuth triggers registration. User ID cached in localStorage."
+
+  - timestamp: "2026-11-29T01:40:00Z"
+    agent: coordinator
+    action: "Updated sheets-sync.js to write/read per-user personal tabs, stamp user IDs on rows and auto-create missing tabs before clear/update"
+    files:
+      - sheets-sync.js
+    notes: "syncNow() and pullOnOpen() await Users.ensure(). Avoids 404 on new tabs and prevents users sharing a spreadsheet from overwriting each other."
+
+  - timestamp: "2026-11-29T01:45:00Z"
+    agent: coordinator
+    action: "Added user IDs to social tabs (Friends, SharedGoals, Members, Contributions) and surfaced user ID + personal tab names in the Friends account card"
+    files:
+      - friends.js
+    notes: "Headers appended at the end so existing sheets remain readable; memberProgress still falls back to email for old rows."
+
+  - timestamp: "2026-11-29T01:50:00Z"
+    agent: coordinator
+    action: "Expanded docs/sync.md and README with where to find the Client ID/Sheet ID, push flow, and import/export behaviour; bumped SW cache to v7"
+    files:
+      - docs/sync.md
+      - README.md
+      - features.txt
+      - sw.js
+    notes: "Import replaces local data after confirmation; export JSON is the restore file, XLSX/CSV are reports."
+
 

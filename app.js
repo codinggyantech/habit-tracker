@@ -1210,6 +1210,7 @@ document.addEventListener("visibilitychange", () => {
 window.addEventListener("online", () => { if (window.Cloud) Cloud.retry(); });
 if (window.Cloud) Cloud.init();
 if (window.GoogleAuth) GoogleAuth.init();
+if (window.Users) Users.init();
 if (window.SheetsSync) SheetsSync.init();
 if (window.SheetsSync) SheetsSync.pullOnOpen();
 if (window.Reminders) Reminders.init();

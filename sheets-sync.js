@@ -99,6 +99,20 @@
     return true;
   }
 
+  function currentUserId() {
+    try {
+      if (window.Users && window.Users.me) return String((window.Users.me().id) || "");
+    } catch (e) { /* ignore */ }
+    return "";
+  }
+
+  function personalTab(base) {
+    try {
+      if (window.Users && window.Users.personalTab) return window.Users.personalTab(base);
+    } catch (e) { /* ignore */ }
+    return base;
+  }
+
   function getState() {
     if (!sheetId) sheetId = String(lsGet(SHEET_ID_KEY) || "").trim() || configSheetId();
     if (!lastSync) lastSync = String(lsGet(LAST_SYNC_KEY) || "").trim();
@@ -114,10 +128,10 @@
 
   // ---------------------------------------------------------------- data builders
   const GOALS_HEADER = ["Name", "Type", "Category", "Priority", "Visibility", "Lifecycle",
-    "Start", "End", "Target", "Done", "Unit", "Percent", "Streak", "Archived", "Completed on", "Icon"];
-  const LOGS_HEADER = ["Date", "Goal", "Category", "Type", "Amount", "Unit", "Priority"];
-  const TASKS_HEADER = ["Board", "Title", "Notes", "Status", "Priority", "Due", "Minutes", "Focus", "Created", "Done"];
-  const SUMMARY_HEADER = ["Metric", "Value"];
+    "Start", "End", "Target", "Done", "Unit", "Percent", "Streak", "Archived", "Completed on", "Icon", "User ID"];
+  const LOGS_HEADER = ["Date", "Goal", "Category", "Type", "Amount", "Unit", "Priority", "User ID"];
+  const TASKS_HEADER = ["Board", "Title", "Notes", "Status", "Priority", "Due", "Minutes", "Focus", "Created", "Done", "User ID"];
+  const SUMMARY_HEADER = ["Metric", "Value", "User ID"];
 
   function buildGoals() {
     const S = getAppState();
@@ -153,7 +167,7 @@
         g.name || "", g.type || "", cat.label || g.cat || "", prio.label || g.priority || "",
         g.vis === "public" ? "Friends" : "Private", lifecycle,
         g.start || "", end, target, done, u, pct, streak,
-        archived ? "Yes" : "No", completedAt, g.icon || ""
+        archived ? "Yes" : "No", completedAt, g.icon || "", currentUserId()
       ]);
     }
     return rows;
@@ -178,7 +192,7 @@
       const u = unitOfFn ? unitOfFn(g) : (g.type === "daily" ? "days" : (g.unit || ""));
       rows.push([
         l.date || "", g.name || "", cat.label || g.cat || "", g.type || "",
-        (l.amount != null) ? l.amount : "", u, prio.label || g.priority || ""
+        (l.amount != null) ? l.amount : "", u, prio.label || g.priority || "", currentUserId()
       ]);
     }
     return rows;
@@ -199,7 +213,7 @@
       rows.push([
         b.name || "", t.title || "", t.notes || "", t.status || "",
         prio.label || t.priority || "", t.due || "", (t.minutes != null ? t.minutes : 0),
-        t.focus || "", created, t.doneAt || ""
+        t.focus || "", created, t.doneAt || "", currentUserId()
       ]);
     }
     return rows;
@@ -238,6 +252,8 @@
     rows.push(["Tasks", tasks.length]);
     try { rows.push(["Generated", new Date().toLocaleString()]); } catch (e) { /* ignore */ }
     try { rows.push(["Today", (typeof todayStr === "function") ? todayStr() : new Date().toISOString().slice(0, 10)]); } catch (e) { /* ignore */ }
+    const uid = currentUserId();
+    for (let i = 1; i < rows.length; i++) rows[i].push(uid);
     return rows;
   }
 
@@ -277,6 +293,30 @@
     });
   }
 
+  // Personal tabs are named per user so people sharing one spreadsheet do not
+  // overwrite each other's goals. Create any missing tab before writing to it.
+  async function ensurePersonalTabs(sid, token, names) {
+    let existing = [];
+    try {
+      const res = await sheetsFetch(BASE + "/" + sid + "?fields=sheets.properties.title", {
+        headers: { Authorization: "Bearer " + token }
+      });
+      const data = await res.json();
+      existing = (data.sheets || []).map((s) => s.properties && s.properties.title);
+    } catch (e) { /* metadata may be unavailable; try adds individually */ }
+    for (const name of names) {
+      if (existing.indexOf(name) !== -1) continue;
+      try {
+        await sheetsFetch(BASE + "/" + sid + ":batchUpdate", {
+          method: "POST",
+          headers: { Authorization: "Bearer " + token, "Content-Type": "application/json" },
+          body: JSON.stringify({ requests: [{ addSheet: { properties: { title: name } } }] })
+        });
+        existing.push(name);
+      } catch (e) { /* already exists or no permission */ }
+    }
+  }
+
   // ---------------------------------------------------------------- sync
   async function syncNow() {
     const ga = getGoogleAuth();
@@ -293,15 +333,20 @@
       toast("Set a Google Sheet ID first");
       return;
     }
+    // Register this Google account in the Users tab before naming personal tabs.
+    if (window.Users && window.Users.ensure && ga.state && ga.state().signedIn) {
+      try { await window.Users.ensure(); } catch (e) { /* keep local ID */ }
+    }
 
     syncing = true;
     try {
       const tabs = [
-        { name: "Goals", values: buildGoals() },
-        { name: "Logs", values: buildLogs() },
-        { name: "Tasks", values: buildTasks() },
-        { name: "Summary", values: buildSummary() },
+        { name: personalTab("Goals"), values: buildGoals() },
+        { name: personalTab("Logs"), values: buildLogs() },
+        { name: personalTab("Tasks"), values: buildTasks() },
+        { name: personalTab("Summary"), values: buildSummary() },
       ];
+      await ensurePersonalTabs(sid, token, tabs.map((t) => t.name));
       for (const t of tabs) {
         await clearTab(sid, token, t.name);
         await updateTab(sid, token, t.name, t.values);
@@ -342,12 +387,15 @@
     const sid = getSheetId();
     if (!sid) return;
     if (isDirty()) { await syncNow(); return; }
-    // Pull: read tabs and replace local state if the sheet has data.
+    if (window.Users && window.Users.ensure) {
+      try { await window.Users.ensure(); } catch (e) { /* keep local ID */ }
+    }
+    // Pull: read this user's personal tabs and replace local state if present.
     syncing = true;
     try {
       const token = await Promise.resolve(ga.getToken());
       if (!token) return;
-      const tabs = ["Goals", "Logs", "Tasks"];
+      const tabs = [personalTab("Goals"), personalTab("Logs"), personalTab("Tasks")];
       const data = {};
       for (const t of tabs) {
         const url = BASE + "/" + encodeURIComponent(sid) + "/values/" + encodeURIComponent(t);
@@ -356,8 +404,8 @@
         const j = await res.json();
         data[t] = Array.isArray(j.values) ? j.values : [];
       }
-      // Only replace if the sheet has goals.
-      const goalsRows = data.Goals || [];
+      // Only replace if this user's sheet has goals.
+      const goalsRows = data[personalTab("Goals")] || [];
       if (goalsRows.length < 2) return; // nothing to pull
       // Build a minimal state from the sheet.
       const headers = goalsRows[0];
@@ -379,7 +427,7 @@
         keepCompleted: r[idx("keepCompleted")] === "true",
       }));
       // Logs
-      const logsRows = data.Logs || [];
+      const logsRows = data[personalTab("Logs")] || [];
       const lHeaders = logsRows.length ? logsRows[0] : [];
       const li = (name) => lHeaders.indexOf(name);
       const newLogs = logsRows.slice(1).map((r) => ({
@@ -416,7 +464,7 @@
     let html = "";
     html += '<div class="card">';
     html += '<h3 class="h">One Google Sheet for everything</h3>';
-    html += '<p class="hint">Goals, Logs, Tasks and Summary are pushed from this device. Friends, SharedGoals, Members and Contributions live in the same sheet. Everyone you share it with edits the same tabs.</p>';
+    html += '<p class="hint">Your goals, logs, tasks and summary go to tabs named for your user ID (e.g. Goals_u1a2b3c4). The Users tab registers every account. Friends, SharedGoals, Members and Contributions are shared by group ID.</p>';
     html += '<label class="f">Sheet ID<input id="sheetIdInput" type="text" value="' + esc(st.sheetId) + '" placeholder="Paste Google Sheet ID"></label>';
     if (st.sheetSource === "deploy") html += '<p class="hint">Using the Sheet ID set in deployment config. Saving a different ID here overrides it on this device.</p>';
     if (st.sheetSource === "saved") html += '<p class="hint">Using the Sheet ID saved on this device.</p>';

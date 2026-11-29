@@ -167,6 +167,20 @@ N. ONE-SHEET DEPLOYMENT (no secrets committed)
 [DONE] N9. README updated for Sheets-only connected mode
 
 ------------------------------------------------------------
+O. USER REGISTRY AND PERSONAL SHEETS
+------------------------------------------------------------
+[DONE] O1. Users tab: user_id, email, name, created_at (one row per Google account)
+[DONE] O2. Stable user ID generated on first sign-in, cached locally, reused on return
+[DONE] O3. Personal tabs per user: Goals_u..., Logs_u..., Tasks_u..., Summary_u...
+[DONE] O4. User ID column written into every personal tab row
+[DONE] O5. Missing personal tabs created automatically before push (no 404)
+[DONE] O6. Friends rows carry requester/addressee user IDs
+[DONE] O7. Shared goals carry owner user ID; Members carry member user ID
+[DONE] O8. Contributions carry group ID + user ID (who did what)
+[DONE] O9. Account card shows user ID and personal tab names
+[SETUP] O10. Friends must be added as Editors on the same sheet to see shared data
+
+------------------------------------------------------------
 Phase 0 (done): Goal lifecycle.
 Phase 1 (done): Google sign-in + one-sheet sync + GitHub Pages deploy.
 Phase 2 (done): Excel export + insights + reminders + boards/tasks.
