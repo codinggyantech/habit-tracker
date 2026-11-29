@@ -1,16 +1,21 @@
 name: Deploy Habit Tracker to GitHub Pages
 
-# Deploys the static app to GitHub Pages. Secrets are injected into config.js at
-# build time so they never have to be committed to the repository.
+# Deploys the static app to GitHub Pages.
 #
-# Required repository secrets (Settings -> Secrets and variables -> Actions):
-#   SUPABASE_URL        (optional - leave empty for guest-only mode)
-#   SUPABASE_ANON_KEY   (optional - leave empty for guest-only mode)
+# This app is local-first: it works with NO secrets. Personal data lives in the
+# browser, and Google sign-in / Sheet sync use Google's public OAuth client ID
+# (not a secret). Supabase is OPTIONAL and only needed if you want full cloud
+# sync of personal data across devices.
+#
+# If you use Supabase, add these repository secrets
+# (Settings -> Secrets and variables -> Actions) and uncomment the injection step:
+#   SUPABASE_URL        (e.g. https://abcdefgh.supabase.co)
+#   SUPABASE_ANON_KEY   (anon public key — safe to ship, but keep in secrets)
 #
 # Required setup (one time):
 #   Settings -> Pages -> Source: "GitHub Actions"
 #   Google Cloud Console -> OAuth client -> add the deployed URL to
-#     "Authorised JavaScript origins" and "Authorised redirect URIs".
+#     "Authorised JavaScript origins" (client ID is public, no secret needed).
 #   Supabase (if used) -> Authentication -> URL Configuration -> add the
 #     deployed URL to "Redirect URLs".
 
@@ -35,15 +40,16 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Inject runtime config from secrets
-        run: |
-          cat > config.js <<'EOF'
-          window.HABIT_CONFIG = {
-            SUPABASE_URL: "${{ secrets.SUPABASE_URL }}",
-            SUPABASE_ANON_KEY: "${{ secrets.SUPABASE_ANON_KEY }}",
-          };
-          EOF
-          echo "config.js written"
+      # Optional: inject Supabase config from secrets.
+      # Uncomment the next two steps if you use Supabase for cloud sync.
+      # - name: Inject Supabase config (optional)
+      #   run: |
+      #     cat > config.js <<'EOF'
+      #     window.HABIT_CONFIG = {
+      #       SUPABASE_URL: "${{ secrets.SUPABASE_URL }}",
+      #       SUPABASE_ANON_KEY: "${{ secrets.SUPABASE_ANON_KEY }}",
+      #     };
+      #     EOF
 
       - name: Upload Pages artifact
         uses: actions/upload-pages-artifact@v3
