@@ -33,6 +33,17 @@
     if (typeof window !== "undefined" && typeof window.toast === "function") window.toast(msg);
   }
 
+  // Top-bar push button. The dot means "changes waiting to be pushed".
+  function markSyncButton(dirty) {
+    try {
+      const b = document.getElementById("syncBtn");
+      if (!b) return;
+      b.textContent = dirty ? "🔄 Sync •" : "🔄 Sync";
+      b.title = dirty ? "Unsynced changes — tap to push now" : "Sync to Google Sheet";
+      b.style.color = dirty ? "var(--warn, #d97706)" : "";
+    } catch (e) { /* no DOM in tests */ }
+  }
+
   function getFetch() {
     if (typeof fetch === "function") return fetch;
     if (window && typeof window.fetch === "function") return window.fetch;
@@ -84,6 +95,7 @@
     sheetId = String(lsGet(SHEET_ID_KEY) || "").trim() || configSheetId();
     lastSync = String(lsGet(LAST_SYNC_KEY) || "").trim();
     lastError = String(lsGet(LAST_ERROR_KEY) || "").trim();
+    markSyncButton(isDirty());
   }
 
   function getSheetId() {
@@ -144,7 +156,16 @@
     const lifecycleOfFn = (typeof window.lifecycleOf === "function") ? window.lifecycleOf : (typeof lifecycleOf === "function" ? lifecycleOf : null);
     const isArchivedFn = (typeof window.isArchived === "function") ? window.isArchived : (typeof isArchived === "function" ? isArchived : null);
 
-    for (const g of goals) {
+    // Deterministic order in the sheet: priority (High first), category, name.
+    const rank = (p) => ((PRIO && PRIO[p] && PRIO[p].rank != null) ? PRIO[p].rank : 99);
+    const catLabel = (g) => String((CATS && CATS[g.cat] && CATS[g.cat].label) || g.cat || "");
+    const sortedGoals = [...goals].sort((a, b) =>
+      (rank(a.priority) - rank(b.priority)) ||
+      catLabel(a).localeCompare(catLabel(b)) ||
+      String(a.name || "").localeCompare(String(b.name || ""))
+    );
+
+    for (const g of sortedGoals) {
       let s = null;
       try { if (goalStatsFn) s = goalStatsFn(g); } catch (e) { s = null; }
       const cat = (CATS && CATS[g.cat]) ? CATS[g.cat] : {};
@@ -206,7 +227,18 @@
     for (const b of boards) boardById[b.id] = b;
     const PRIO = (typeof window.PRIORITIES !== "undefined") ? window.PRIORITIES : (typeof PRIORITIES !== "undefined" ? PRIORITIES : {});
     const rows = [TASKS_HEADER.slice()];
-    for (const t of tasks) {
+    // Deterministic order: due date (no date last), priority, title.
+    const rank = (p) => ((PRIO && PRIO[p] && PRIO[p].rank != null) ? PRIO[p].rank : 99);
+    const sortedTasks = [...tasks].sort((a, b) => {
+      const da = String(a.due || ""), db = String(b.due || "");
+      if (da !== db) {
+        if (!da) return 1;
+        if (!db) return -1;
+        return da.localeCompare(db);
+      }
+      return (rank(a.priority) - rank(b.priority)) || String(a.title || "").localeCompare(String(b.title || ""));
+    });
+    for (const t of sortedTasks) {
       const b = boardById[t.boardId] || { name: t.boardId === "inbox" ? "Inbox" : (t.boardId || "") };
       const prio = (PRIO && PRIO[t.priority]) ? PRIO[t.priority] : { label: t.priority };
       const created = t.createdAt ? (function () { try { return new Date(t.createdAt).toISOString().slice(0, 10); } catch (e) { return ""; } })() : "";
@@ -253,7 +285,9 @@
     try { rows.push(["Generated", new Date().toLocaleString()]); } catch (e) { /* ignore */ }
     try { rows.push(["Today", (typeof todayStr === "function") ? todayStr() : new Date().toISOString().slice(0, 10)]); } catch (e) { /* ignore */ }
     const uid = currentUserId();
-    for (let i = 1; i < rows.length; i++) rows[i].push(uid);
+    const metrics = rows.slice(1).sort((a, b) => String(a[0]).localeCompare(String(b[0])));
+    rows.length = 1;
+    for (const m of metrics) { m.push(uid); rows.push(m); }
     return rows;
   }
 
@@ -355,11 +389,13 @@
       lastSync = now;
       lastError = "";
       markClean(now);
+      markSyncButton(false);
       toast("Synced to Google Sheet");
     } catch (e) {
       lastError = errMsg(e);
       lsSet(LAST_ERROR_KEY, lastError);
       setDirty();
+      markSyncButton(true);
       if (lastError === "Sheet not found. Check the ID and sharing.") {
         toast("Sheet not found. Check the ID and sharing.");
       } else {
@@ -377,6 +413,7 @@
     if (!ga || !ga.state || !ga.state().signedIn) return;
     if (!getSheetId()) return;
     setDirty();
+    markSyncButton(true);
     if (pushTimer) clearTimeout(pushTimer);
     pushTimer = setTimeout(() => { syncNow(); }, 1500);
   }

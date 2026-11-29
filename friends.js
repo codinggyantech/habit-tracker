@@ -264,13 +264,15 @@
   }
 
   function groupContributions(groupId) {
-    return _contribs.filter((c) => c.group_id === groupId);
+    return _contribs.filter((c) => c.group_id === groupId).slice().sort((a, b) =>
+      String(a.date || "").localeCompare(String(b.date || "")) || Number(a.ts || 0) - Number(b.ts || 0)
+    );
   }
 
   function memberProgress(groupId) {
     const group = _groups.find((g) => g.group_id === groupId);
     if (!group) return [];
-    const members = groupMembers(groupId);
+    const members = groupMembers(groupId).slice().sort((a, b) => String(a.user_email || "").localeCompare(String(b.user_email || "")));
     const contribs = groupContributions(groupId);
     return members.map((m) => {
       const me = (m.user_email || "").toLowerCase();
@@ -322,10 +324,10 @@
     }
 
     const me = myEmail();
-    const friends = activeFriends();
+    const friends = activeFriends().slice().sort((a, b) => String(a).localeCompare(String(b)));
     const incoming = pendingIncoming();
     const outgoing = pendingOutgoing();
-    const shared = _groups;
+    const shared = _groups.slice().sort((a, b) => String(a.name || "").localeCompare(String(b.name || "")));
 
     let html = accountCard;
 

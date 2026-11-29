@@ -179,6 +179,9 @@ O. USER REGISTRY AND PERSONAL SHEETS
 [DONE] O8. Contributions carry group ID + user ID (who did what)
 [DONE] O9. Account card shows user ID and personal tab names
 [SETUP] O10. Friends must be added as Editors on the same sheet to see shared data
+[DONE] O11. Explicit sort before push: goals priority/category/name, logs date/ts, tasks due/priority/title, summary metric
+[DONE] O12. Top-bar Sync button with unsynced dot for instant push from the UI
+[DONE] O13. Sorted Friends view: friends, shared goals, members and contributions
 
 ------------------------------------------------------------
 Phase 0 (done): Goal lifecycle.

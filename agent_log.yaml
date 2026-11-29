@@ -193,4 +193,22 @@ entries:
       - sw.js
     notes: "Import replaces local data after confirmation; export JSON is the restore file, XLSX/CSV are reports."
 
+  - timestamp: "2026-11-29T02:00:00Z"
+    agent: coordinator
+    action: "Created docs/auth-and-local-data.md: authentication source, all localStorage keys, one-spreadsheet/many-tabs model and sorting rules"
+    files:
+      - docs/auth-and-local-data.md
+    notes: "Clarified single spreadsheet vs multiple tabs and how per-user tabs prevent overwrites."
+
+  - timestamp: "2026-11-29T02:10:00Z"
+    agent: coordinator
+    action: "Added explicit sorting before push (goals, logs, tasks, summary) and sorted Friends view; added top-bar Sync button with unsynced dot"
+    files:
+      - sheets-sync.js
+      - friends.js
+      - index.html
+      - features.txt
+      - docs/auth-and-local-data.md
+    notes: "Goals sort by priority/category/name, tasks by due/priority/title, logs by date+ts. Sync button calls existing sync-now action."
+
 
