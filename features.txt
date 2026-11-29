@@ -182,6 +182,8 @@ O. USER REGISTRY AND PERSONAL SHEETS
 [DONE] O11. Explicit sort before push: goals priority/category/name, logs date/ts, tasks due/priority/title, summary metric
 [DONE] O12. Top-bar Sync button with unsynced dot for instant push from the UI
 [DONE] O13. Sorted Friends view: friends, shared goals, members and contributions
+[DONE] O14. Backup card: paste Google Client ID + Sheet ID and save locally (works when deploy config is empty)
+[DONE] O15. Deploy workflow deploys only from main; github-pages environment rejects deployment branch
 
 ------------------------------------------------------------
 Phase 0 (done): Goal lifecycle.

@@ -67,6 +67,12 @@ Because personal tabs are suffixed with the user ID, two people using the same s
 3. Add `GOOGLE_CLIENT_ID` and `GOOGLE_SHEET_ID` to GitHub Secrets/Variables, or paste the Sheet ID into Backup → Google Sheet sync on each device.
 4. Share the sheet with friends as **Editors**.
 
+### If the deployed config.js is empty
+
+You can enter both IDs directly in the app: **Backup → One Google Sheet for everything → Google Client ID + Sheet ID → Save connection**. They are saved in this browser (`habitTracker.google.clientId` and `habitTracker.sheets.sheetId`) and work even when GitHub secrets were not deployed. You still need to sign in with Google after saving.
+
+The deploy workflow only deploys from **`main`** — the `github-pages` environment rejects the `deployment` branch. If you pushed both branches, the `main` run may also have been cancelled by the old concurrency rule. Re-run the workflow on `main`, and check **Settings → Pages → Source = GitHub Actions** so the built-in Pages workflow does not overwrite the injected config.
+
 ### Setup (each friend, once)
 
 1. Open the app, tap 👤 → **Sign in with Google** with their own account.

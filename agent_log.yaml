@@ -211,4 +211,22 @@ entries:
       - docs/auth-and-local-data.md
     notes: "Goals sort by priority/category/name, tasks by due/priority/title, logs by date+ts. Sync button calls existing sync-now action."
 
+  - timestamp: "2026-11-30T09:10:00Z"
+    agent: coordinator
+    action: "Diagnosed why deployed config.js stayed empty: Pages environment rejects deployment branch and both-branch pushes cancelled the main run; built-in pages-build-deployment was publishing raw config"
+    files:
+      - .github/workflows/deploy.yml
+    notes: "Workflow now triggers/deploys only from main and prints whether each secret is present."
+
+  - timestamp: "2026-11-30T09:15:00Z"
+    agent: coordinator
+    action: "Added in-app connection form: Google Client ID and Sheet ID can be pasted and saved locally, so sign-in/sync work without editing GitHub secrets; bumped SW cache to v8"
+    files:
+      - google-auth.js
+      - sheets-sync.js
+      - docs/auth-and-local-data.md
+      - features.txt
+      - sw.js
+    notes: "GoogleAuth.setClientId() rebuilds the token client; SheetsSync.Save connection stores both IDs in localStorage."
+
 

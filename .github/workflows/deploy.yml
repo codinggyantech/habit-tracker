@@ -15,9 +15,12 @@ name: Deploy Habit Tracker to GitHub Pages
 # Google Cloud Console -> OAuth client -> add https://YOUR_USER.github.io to
 # "Authorised JavaScript origins" (and the /habit-tracker/ path if needed).
 
+# Deploy only from main. The `github-pages` environment is branch-protected to
+# main, so a run from `deployment` is rejected. Pushing both branches also used
+# to cancel the main run because both runs shared one concurrency group.
 on:
   push:
-    branches: [main, deployment]
+    branches: [main]
   workflow_dispatch:
 
 permissions:
@@ -25,12 +28,9 @@ permissions:
   pages: write
   id-token: write
 
-concurrency:
-  group: pages
-  cancel-in-progress: true
-
 jobs:
   build:
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -47,7 +47,9 @@ jobs:
             SUPABASE_ANON_KEY: "${{ secrets.SUPABASE_ANON_KEY || vars.SUPABASE_ANON_KEY }}",
           };
           EOF
-          echo "config.js written (client ID set: ${{ secrets.GOOGLE_CLIENT_ID != '' || vars.GOOGLE_CLIENT_ID != '' }}, sheet ID set: ${{ secrets.GOOGLE_SHEET_ID != '' || vars.GOOGLE_SHEET_ID != '' }})"
+          echo "GOOGLE_CLIENT_ID present: ${{ secrets.GOOGLE_CLIENT_ID != '' || vars.GOOGLE_CLIENT_ID != '' }}"
+          echo "GOOGLE_SHEET_ID present:  ${{ secrets.GOOGLE_SHEET_ID != '' || vars.GOOGLE_SHEET_ID != '' }}"
+          echo "Deploying from branch: ${{ github.ref_name }}"
 
       - name: Upload Pages artifact
         uses: actions/upload-pages-artifact@v3
@@ -55,6 +57,7 @@ jobs:
           path: .
 
   deploy:
+    if: github.ref == 'refs/heads/main'
     needs: build
     runs-on: ubuntu-latest
     environment:

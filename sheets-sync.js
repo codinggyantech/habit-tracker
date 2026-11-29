@@ -502,11 +502,16 @@
     html += '<div class="card">';
     html += '<h3 class="h">One Google Sheet for everything</h3>';
     html += '<p class="hint">Your goals, logs, tasks and summary go to tabs named for your user ID (e.g. Goals_u1a2b3c4). The Users tab registers every account. Friends, SharedGoals, Members and Contributions are shared by group ID.</p>';
+    const ga = getGoogleAuth();
+    const clientId = (ga && typeof ga.clientId === "function") ? ga.clientId() : "";
+    html += '<label class="f">Google Client ID<input id="clientIdInput" type="text" value="' + esc(clientId) + '" placeholder="1234567890-abc.apps.googleusercontent.com"></label>';
     html += '<label class="f">Sheet ID<input id="sheetIdInput" type="text" value="' + esc(st.sheetId) + '" placeholder="Paste Google Sheet ID"></label>';
-    if (st.sheetSource === "deploy") html += '<p class="hint">Using the Sheet ID set in deployment config. Saving a different ID here overrides it on this device.</p>';
+    if (st.sheetSource === "deploy") html += '<p class="hint">Values from deployment config. Saving here overrides them on this device.</p>';
     if (st.sheetSource === "saved") html += '<p class="hint">Using the Sheet ID saved on this device.</p>';
+    html += '<p class="hint">Get the Client ID from Google Cloud Console → APIs & Services → Credentials. Get the Sheet ID from the sheet URL: <code>/d/THIS_PART/edit</code>. These two values are public and safe to keep in the browser.</p>';
     html += '<div class="btn-row">';
-    html += '<button class="btn-primary small" data-sheets-act="setsheet">Save ID</button>';
+    html += '<button class="btn-primary small" data-sheets-act="saveconnection">Save connection</button>';
+    html += '<button class="btn-ghost small" data-sheets-act="setsheet">Save sheet only</button>';
     html += '<button class="btn-ghost small" data-sheets-act="sync">Sync now</button>';
     if (link) html += '<a class="btn-ghost small" href="' + esc(link) + '" target="_blank" rel="noopener">Open sheet</a>';
     html += '</div>';
@@ -526,7 +531,17 @@
       const el = e && e.target && typeof e.target.closest === "function" ? e.target.closest("[data-sheets-act]") : null;
       if (!el) return;
       const act = el.dataset.sheetsAct;
-      if (act === "setsheet") {
+      if (act === "saveconnection") {
+        const ci = document.getElementById("clientIdInput");
+        const si = document.getElementById("sheetIdInput");
+        const ga = getGoogleAuth();
+        const okClient = ci && ga && typeof ga.setClientId === "function" ? ga.setClientId(ci.value) : false;
+        const okSheet = setSheetId(si ? si.value : "");
+        if (okClient && okSheet && typeof window.toast === "function") window.toast("Connection saved — sign in with Google");
+        else if (typeof window.toast === "function") window.toast("Enter both a Client ID and a Sheet ID");
+        const view = document.getElementById("view");
+        if (view) view.innerHTML = renderSyncCard();
+      } else if (act === "setsheet") {
         const input = (typeof document !== "undefined") ? document.getElementById("sheetIdInput") : null;
         const val = input ? (input.value || "") : "";
         const ok = setSheetId(val);

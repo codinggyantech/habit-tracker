@@ -8,6 +8,7 @@
 
   const GIS_URL = "https://accounts.google.com/gsi/client";
   const TOKEN_KEY = "habitTracker.google.token";
+  const CLIENT_ID_KEY = "habitTracker.google.clientId";
   const SCOPES = "openid email profile https://www.googleapis.com/auth/spreadsheets";
   const USERINFO_URL = "https://www.googleapis.com/oauth2/v3/userinfo";
 
@@ -68,7 +69,11 @@
   function readClientId() {
     if (clientId) return clientId;
     try {
-      if (root.GOOGLE_CLIENT_ID) clientId = String(root.GOOGLE_CLIENT_ID);
+      const saved = lsGet(CLIENT_ID_KEY);
+      if (saved && String(saved).trim()) clientId = String(saved).trim();
+    } catch (e) {}
+    try {
+      if (!clientId && root.GOOGLE_CLIENT_ID) clientId = String(root.GOOGLE_CLIENT_ID);
     } catch (e) {}
     try {
       const cfg = root.HABIT_CONFIG || root.HABIT || {};
@@ -268,6 +273,20 @@
     }, 1200);
   }
 
+  // Save an OAuth Client ID entered in the UI and rebuild the token client.
+  // This lets sign-in work even when config.js was deployed with empty values.
+  function setClientId(id) {
+    const v = String(id || "").trim();
+    if (!v) return false;
+    clientId = v;
+    tokenClient = null;
+    try { lsSet(CLIENT_ID_KEY, v); } catch (e) { /* ignore */ }
+    init(v);
+    return true;
+  }
+
+  function clientIdValue() { return readClientId(); }
+
   function signIn() {
     readClientId();
     let tc = tokenClient || ensureTokenClient();
@@ -339,6 +358,8 @@
 
   root.GoogleAuth = {
     init: init,
+    setClientId: setClientId,
+    clientId: clientIdValue,
     signIn: signIn,
     signOut: signOut,
     state: state,

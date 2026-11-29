@@ -1,5 +1,5 @@
 // Network-first service worker: always tries fresh files, falls back to cache when offline.
-const CACHE = "habit-tracker-v7";
+const CACHE = "habit-tracker-v8";
 const FILES = ["./", "index.html", "style.css", "app.js", "boards.js", "cloud.js", "config.js", "google-auth.js", "users.js", "sheets-sync.js", "friends.js", "reminders.js", "insights-extra.js", "xlsx.js", "plans/builtin-plan.js", "manifest.webmanifest", "icon.svg"];
 
 self.addEventListener("install", (e) => {
